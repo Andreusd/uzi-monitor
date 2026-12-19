@@ -170,8 +170,8 @@ fn default_services() -> Vec<ServiceDef> {
             web_path: None,
         },
         ServiceDef {
-            unit: "uziplex.service".into(),
-            label: "UziPlex".into(),
+            unit: "uziwatch.service".into(),
+            label: "UziWatch".into(),
             system: false,
             web_port: None,
             web_https: false,
