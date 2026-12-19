@@ -1,0 +1,2249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0e14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <title>UziMonitor</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #141923;
+      --surface-2: #1c2331;
+      --border: #263042;
+      --text: #eef3fb;
+      --muted: #8b98b0;
+      --accent: #3b8eff;
+      --cyan: #06b6d4;
+      --amber: #f59e0b;
+      --green: #22c55e;
+      --red: #ef4444;
+      --purple: #a855f7;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      overscroll-behavior: none;
+    }
+
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      max-width: 980px;
+      margin: 0 auto;
+    }
+
+    /* Top Header */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+      background: rgba(11, 14, 20, 0.92);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--red);
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+      flex-shrink: 0;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+
+    .dot.ok {
+      background: var(--green);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+    }
+
+    .brand-title {
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .pill-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .pill-btn:active {
+      background: var(--surface-2);
+    }
+
+    /* Scrollable Main Content */
+    .content {
+      flex: 1;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      padding: 12px 12px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .tab-pane {
+      display: none;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .tab-pane.active {
+      display: flex;
+    }
+
+    /* KPI Hero Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    @media (min-width: 680px) {
+      .kpi-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      color: var(--muted);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .kpi-val {
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      line-height: 1.15;
+    }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card-hdr {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      letter-spacing: 0.2px;
+    }
+
+    .card-meta {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    /* Segmented Controls */
+    .seg-group {
+      display: inline-flex;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-group.full {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      width: 100%;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .seg-btn.active {
+      background: rgba(59, 142, 255, 0.28);
+      color: #ffffff;
+    }
+
+    /* Charts Grid */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+
+    @media (min-width: 680px) {
+      .charts-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+
+    .chart-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .chart-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+    }
+
+    .chart-name {
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .chart-stat {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: 76px;
+      display: block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    /* Energy Cost Mini Grid */
+    .energy-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 7px;
+    }
+
+    @media (min-width: 680px) {
+      .energy-grid { grid-template-columns: repeat(4, 1fr); }
+    }
+
+    .energy-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .energy-k {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    .energy-v {
+      font-size: 16px;
+      font-weight: 800;
+    }
+
+    /* Logs Viewer Modal */
+    .modal.wide {
+      max-width: 720px;
+      max-height: 86dvh;
+      padding: 16px;
+    }
+
+    .log-box {
+      background: #070a0f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px;
+      line-height: 1.45;
+      color: #cbd5e1;
+      overflow: auto;
+      max-height: 55dvh;
+      white-space: pre-wrap;
+      word-break: break-word;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .pkg-scroll {
+      max-height: 260px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .field-label {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    /* Bars */
+    .bar-track {
+      width: 100%;
+      height: 7px;
+      background: var(--surface-2);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+      transition: width 0.35s ease;
+    }
+
+    .cores-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+
+    .core-cell {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .core-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    /* Pills & Badges */
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .chip {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-size: 11px;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .chip b { font-weight: 700; }
+    .chip .muted { color: var(--muted); }
+
+    /* Control Center Toggle Tiles */
+    .toggle-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    @media (min-width: 680px) {
+      .toggle-grid { grid-template-columns: repeat(3, 1fr); }
+    }
+
+    .tile {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text);
+      transition: border-color 0.15s, background 0.15s, transform 0.08s;
+    }
+
+    .tile:active { transform: scale(0.98); }
+
+    .tile.on {
+      background: rgba(59, 142, 255, 0.16);
+      border-color: var(--accent);
+    }
+
+    .tile.on-green {
+      background: rgba(34, 197, 94, 0.14);
+      border-color: var(--green);
+    }
+
+    .tile.disabled {
+      opacity: 0.45;
+      pointer-events: none;
+    }
+
+    .tile-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .tile-ico {
+      font-size: 20px;
+      flex-shrink: 0;
+    }
+
+    .tile-txt {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .tile-name {
+      font-size: 13px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tile-state {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .switch-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--border);
+      flex-shrink: 0;
+    }
+
+    .tile.on .switch-dot { background: var(--accent); box-shadow: 0 0 8px rgba(59,142,255,0.7); }
+    .tile.on-green .switch-dot { background: var(--green); box-shadow: 0 0 8px rgba(34,197,94,0.7); }
+
+    /* Sliders */
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    input[type="range"] {
+      flex: 1;
+      accent-color: var(--accent);
+      height: 6px;
+      cursor: pointer;
+    }
+
+    .btn-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .btn-row-4 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    @media (min-width: 680px) {
+      .btn-row-4 { grid-template-columns: repeat(4, 1fr); }
+    }
+
+    .btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      text-decoration: none;
+    }
+
+    .btn:active { background: #263147; }
+    .btn.primary { background: rgba(59, 142, 255, 0.22); border-color: var(--accent); }
+    .btn.warn { background: rgba(245, 158, 11, 0.16); border-color: var(--amber); color: #fcd34d; }
+    .btn.danger { background: rgba(239, 68, 68, 0.16); border-color: var(--red); color: #fca5a5; }
+    .btn.sm { padding: 6px 9px; font-size: 11px; border-radius: 8px; }
+
+    /* List Rows (BT, Wi-Fi, Services, Processes) */
+    .list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .list-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 11px;
+    }
+
+    .row-main {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .row-title {
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-sub {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--muted);
+    }
+    .status-dot.active { background: var(--green); box-shadow: 0 0 6px rgba(34,197,94,0.7); }
+    .status-dot.failed { background: var(--red); }
+
+    .banner {
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.45);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: #fde68a;
+      line-height: 1.4;
+    }
+
+    .banner code {
+      display: block;
+      margin-top: 6px;
+      padding: 6px 8px;
+      background: rgba(0, 0, 0, 0.35);
+      border-radius: 7px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #fff;
+      word-break: break-all;
+      user-select: all;
+    }
+
+    /* Bottom Navigation */
+    .bottom-nav {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+      background: rgba(14, 18, 26, 0.96);
+      border-top: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+
+    .nav-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      padding: 6px 4px;
+      border-radius: 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .nav-btn .ico { font-size: 17px; line-height: 1; }
+
+    .nav-btn.active {
+      color: #ffffff;
+      background: rgba(59, 142, 255, 0.18);
+    }
+
+    /* Modals & Pairing */
+    .overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(7, 10, 15, 0.86);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 100;
+    }
+
+    .overlay.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 360px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .modal h2 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+    }
+
+    .modal p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .pin-input {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 12px;
+      padding: 13px;
+      font-size: 24px;
+      font-weight: 800;
+      letter-spacing: 8px;
+      text-align: center;
+      outline: none;
+    }
+
+    .pin-input:focus { border-color: var(--accent); }
+
+    .text-input {
+      width: 100%;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    .err-msg {
+      color: #fca5a5;
+      font-size: 12px;
+      min-height: 16px;
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(74px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(16px);
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: #fff;
+      padding: 9px 14px;
+      border-radius: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+      z-index: 200;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast.err {
+      border-color: var(--red);
+      background: #2b1318;
+      color: #fecaca;
+    }
+
+    .c-green { color: var(--green); }
+    .c-amber { color: var(--amber); }
+    .c-red { color: var(--red); }
+    .c-accent { color: var(--accent); }
+    .c-cyan { color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot" id="connDot"></span>
+        <div>
+          <div class="brand-title" id="hostTitle">UziMonitor</div>
+          <div class="brand-sub" id="uptimeSub">Connecting...</div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button class="pill-btn" id="refreshBtn" title="Refresh"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></button>
+        <button class="pill-btn" id="logoutBtn" title="Unpair">🔒</button>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- TAB 1: MONITOR -->
+      <section class="tab-pane active" id="tab-monitor">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label"><span>CPU</span><span id="kpiCpuFreq">—</span></div>
+            <div class="kpi-val" id="kpiCpu">—</div>
+            <div class="kpi-sub" id="kpiCpuSub">Load —</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label"><span>Power</span><span id="kpiAcBadge">—</span></div>
+            <div class="kpi-val c-cyan" id="kpiPower">—</div>
+            <div class="kpi-sub" id="kpiPowerSub">—</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label"><span>Temps</span><span id="kpiNvmeBadge">—</span></div>
+            <div class="kpi-val" id="kpiTemp">—</div>
+            <div class="kpi-sub" id="kpiTempSub">CPU · NVMe Ctrl</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label"><span>Memory</span><span id="kpiSwapBadge">—</span></div>
+            <div class="kpi-val" id="kpiRam">—</div>
+            <div class="kpi-sub" id="kpiRamSub">—</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">History</span>
+            <div class="seg-group" id="rangeGroup">
+              <button class="seg-btn active" data-mins="15">15m</button>
+              <button class="seg-btn" data-mins="60">1h</button>
+              <button class="seg-btn" data-mins="360">6h</button>
+              <button class="seg-btn" data-mins="1440">24h</button>
+            </div>
+          </div>
+          <div class="charts-grid">
+            <div class="chart-box">
+              <div class="chart-head">
+                <span class="chart-name c-accent">CPU %</span>
+                <span class="chart-stat" id="statCpu">—</span>
+              </div>
+              <svg class="chart-svg" id="chartCpu" viewBox="0 0 280 76" preserveAspectRatio="none"></svg>
+            </div>
+            <div class="chart-box">
+              <div class="chart-head">
+                <span class="chart-name c-cyan">Power (W)</span>
+                <span class="chart-stat" id="statPower">—</span>
+              </div>
+              <svg class="chart-svg" id="chartPower" viewBox="0 0 280 76" preserveAspectRatio="none"></svg>
+            </div>
+            <div class="chart-box">
+              <div class="chart-head">
+                <span class="chart-name c-amber">Temperatures (°C)</span>
+                <span class="chart-stat" id="statTemp">—</span>
+              </div>
+              <svg class="chart-svg" id="chartTemp" viewBox="0 0 280 76" preserveAspectRatio="none"></svg>
+            </div>
+            <div class="chart-box">
+              <div class="chart-head">
+                <span class="chart-name c-green">Network (KB/s)</span>
+                <span class="chart-stat" id="statNet">—</span>
+              </div>
+              <svg class="chart-svg" id="chartNet" viewBox="0 0 280 76" preserveAspectRatio="none"></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Energy &amp; Thermals</span>
+            <button class="btn sm" id="energyCfgBtn">⚙️ Tariff</button>
+          </div>
+          <div class="energy-grid" id="energyCostGrid">
+            <div class="energy-box"><span class="energy-k">Est. Wall Avg</span><span class="energy-v c-cyan" id="enWallW">—</span></div>
+            <div class="energy-box"><span class="energy-k">Daily</span><span class="energy-v" id="enDayKwh">—</span></div>
+            <div class="energy-box"><span class="energy-k">Monthly</span><span class="energy-v" id="enMonKwh">—</span></div>
+            <div class="energy-box"><span class="energy-k">Est. Cost / mo</span><span class="energy-v c-green" id="enCostBrl">—</span></div>
+          </div>
+          <div class="card-meta" id="powerSourceLbl">—</div>
+          <div class="pill-row" id="energyPills"></div>
+          <div class="pill-row" id="thermalPills"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">CPU Cores &amp; GPU</span>
+            <span class="card-meta" id="gpuMeta">—</span>
+          </div>
+          <div class="cores-grid" id="coresGrid"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Storage &amp; Network</span>
+            <span class="card-meta" id="diskIoMeta">R 0 · W 0 MB/s</span>
+          </div>
+          <div class="list" id="disksList"></div>
+          <div class="pill-row" id="netPills"></div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CONTROLS -->
+      <section class="tab-pane" id="tab-controls">
+        <div class="banner" id="privBanner" style="display:none;">
+          <b>Optional: Enable Intel RAPL &amp; Lenovo ACPI toggles</b>
+          Run once in terminal to unlock live CPU/SoC Watts and Conservation Mode / Camera / Backlight controls:
+          <code>sudo ~/Documents/Projects/UziMonitor/scripts/install-privileged.sh</code>
+        </div>
+
+        <div class="toggle-grid" id="toggleGrid"></div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Power Profile (tuned)</span>
+            <span class="card-meta" id="profileMeta">—</span>
+          </div>
+          <div class="seg-group full" id="profileGroup">
+            <button class="seg-btn" data-profile="power-saver">🍃 Saver</button>
+            <button class="seg-btn" data-profile="balanced">⚖️ Balanced</button>
+            <button class="seg-btn" data-profile="performance">🚀 Perf</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Audio (PipeWire)</span>
+            <span class="card-meta" id="volMeta">0%</span>
+          </div>
+          <div class="slider-row">
+            <button class="btn sm" id="muteBtn">🔊</button>
+            <input type="range" id="volSlider" min="0" max="150" value="50" />
+          </div>
+          <div class="pill-row" id="sinksRow"></div>
+        </div>
+
+        <div class="card" id="displayCard">
+          <div class="card-hdr">
+            <span class="card-title">Display &amp; Session</span>
+            <span class="card-meta" id="displayMeta">—</span>
+          </div>
+          <div class="slider-row" id="brightRow">
+            <span style="font-size:15px;">☀️</span>
+            <input type="range" id="brightSlider" min="5" max="100" value="70" />
+            <span class="card-meta" id="brightVal" style="min-width:34px;text-align:right;">70%</span>
+          </div>
+          <div class="btn-row">
+            <button class="btn" id="lockBtn">🔒 Lock Screen</button>
+            <button class="btn" id="wakeBtn">💡 Wake Display</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Bluetooth Devices</span>
+            <span class="card-meta" id="btCount">—</span>
+          </div>
+          <div class="list" id="btList"></div>
+        </div>
+
+        <div class="card" id="wifiScanCard">
+          <div class="card-hdr">
+            <span class="card-title">Wi-Fi Networks</span>
+            <button class="btn sm" id="scanWifiBtn">📡 Scan</button>
+          </div>
+          <div class="list" id="wifiList">
+            <div class="card-meta">Enable Wi-Fi and tap Scan to view nearby networks.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">System Power</span>
+            <span class="card-meta">Confirmation required</span>
+          </div>
+          <div class="btn-row-4">
+            <button class="btn" data-syspower="lock">🔒 Lock</button>
+            <button class="btn warn" data-syspower="suspend">🌙 Suspend</button>
+            <button class="btn warn" data-syspower="reboot">🔄 Reboot</button>
+            <button class="btn danger" data-syspower="poweroff"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></svg> Power Off</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: SERVICES -->
+      <section class="tab-pane" id="tab-services">
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">24/7 Services</span>
+            <button class="btn sm" id="refreshSvcBtn"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> Refresh</button>
+          </div>
+          <div class="list" id="servicesList"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">System Updates (DNF &amp; Flatpak)</span>
+            <button class="btn sm primary" id="checkUpdatesBtn">🔍 Check Updates</button>
+          </div>
+          <div class="card-meta" id="updatesMeta">Tap Check Updates to inspect pending packages (on-demand only).</div>
+          <div class="pill-row" id="updatesBadges"></div>
+          <div class="seg-group" id="updatesFilterGroup" style="display:none;align-self:flex-start;">
+            <button class="seg-btn active" data-usrc="dnf">DNF</button>
+            <button class="seg-btn" data-usrc="flatpak">Flatpak</button>
+          </div>
+          <div class="pkg-scroll" id="updatesList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: APPS & PROCESSES -->
+      <section class="tab-pane" id="tab-processes">
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Open Apps (GNOME / Flatpak)</span>
+            <button class="btn sm" id="refreshAppsBtn"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> Refresh</button>
+          </div>
+          <div class="list" id="appsList">
+            <div class="card-meta">Loading open apps...</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-hdr">
+            <span class="card-title">Top Processes</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <div class="seg-group" id="procSortGroup">
+                <button class="seg-btn active" data-sort="cpu">CPU</button>
+                <button class="seg-btn" data-sort="mem">RAM</button>
+              </div>
+              <button class="btn sm" id="refreshProcBtn" title="Refresh"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></button>
+            </div>
+          </div>
+          <div class="list" id="procList"></div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="monitor"><span class="ico">📊</span><span>Monitor</span></button>
+      <button class="nav-btn" data-tab="controls"><span class="ico">🎛️</span><span>Controls</span></button>
+      <button class="nav-btn" data-tab="services"><span class="ico">⚙️</span><span>Services</span></button>
+      <button class="nav-btn" data-tab="processes"><span class="ico">🖥️</span><span>Apps</span></button>
+    </nav>
+  </div>
+
+  <!-- PIN Pairing Modal -->
+  <div class="overlay" id="pairOverlay">
+    <div class="modal">
+      <h2>🔐 Pair with UziMonitor</h2>
+      <p>Enter the 6-digit Pairing PIN shown in the GNOME top bar tray menu (or run <code>uzimonitor pin</code>).</p>
+      <input class="pin-input" id="pinInput" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" />
+      <div class="err-msg" id="pairErr"></div>
+      <button class="btn primary" id="pairSubmitBtn">Connect</button>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal -->
+  <div class="overlay" id="confirmOverlay">
+    <div class="modal">
+      <h2 id="confirmTitle">Confirm Action</h2>
+      <p id="confirmBody">Are you sure?</p>
+      <div class="btn-row">
+        <button class="btn" id="confirmCancelBtn">Cancel</button>
+        <button class="btn danger" id="confirmOkBtn">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wi-Fi Password Modal -->
+  <div class="overlay" id="wifiPwOverlay">
+    <div class="modal">
+      <h2 id="wifiPwTitle">Connect Wi-Fi</h2>
+      <p>Leave blank if already saved in NetworkManager.</p>
+      <input class="text-input" id="wifiPwInput" type="password" placeholder="Wi-Fi password (optional)" />
+      <div class="btn-row">
+        <button class="btn" id="wifiPwCancel">Cancel</button>
+        <button class="btn primary" id="wifiPwOk">Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Service Logs Modal -->
+  <div class="overlay" id="logsOverlay">
+    <div class="modal wide">
+      <div class="card-hdr">
+        <h2 id="logsTitle" style="font-size:15px;">Service Logs</h2>
+        <button class="btn sm" id="logsCloseBtn" title="Close"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="seg-group" id="logsLinesGroup">
+          <button class="seg-btn active" data-lines="60">60 lines</button>
+          <button class="seg-btn" data-lines="180">180 lines</button>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn sm" id="logsAutoBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg> Auto (3s)</button>
+          <button class="btn sm primary" id="logsRefreshBtn"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg> Refresh</button>
+        </div>
+      </div>
+      <pre class="log-box" id="logsContent">Loading logs...</pre>
+    </div>
+  </div>
+
+  <!-- Energy Tariff Modal -->
+  <div class="overlay" id="energyOverlay">
+    <div class="modal">
+      <h2>⚡ Energy Cost Settings</h2>
+      <p>Used to estimate wall draw and monthly cost from Intel RAPL readings.</p>
+      <label class="field-label">
+        Tariff (R$ / kWh)
+        <input class="text-input" id="enPriceInput" type="number" step="0.01" min="0.05" max="20" />
+      </label>
+      <label class="field-label">
+        Platform Base Overhead (W — SSD, RAM, USB hub, LAN)
+        <input class="text-input" id="enOverheadInput" type="number" step="0.1" min="0" max="50" />
+      </label>
+      <label class="field-label">
+        Charger Efficiency (0.50 – 1.00, e.g. 0.85)
+        <input class="text-input" id="enEffInput" type="number" step="0.01" min="0.5" max="1.0" />
+      </label>
+      <div class="btn-row">
+        <button class="btn" id="enCancelBtn">Cancel</button>
+        <button class="btn primary" id="enSaveBtn">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const TOKEN_KEY = 'uzimonitor_token_v1';
+    let token = localStorage.getItem(TOKEN_KEY) || '';
+    let requirePin = true;
+    let ws = null;
+    let wsReconnectTimer = null;
+    let currentTab = 'monitor';
+    let chartWindowMins = 15;
+    let procSort = 'cpu';
+    let latestTelemetry = null;
+    let latestControls = null;
+    let latestEnergyStats = null;
+    let latestUpdates = null;
+    let updatesSrc = 'dnf';
+    let updatesPollTimer = null;
+    let logsUnit = null;
+    let logsLabel = '';
+    let logsLines = 60;
+    let logsAutoTimer = null;
+    let historyPts = [];
+    let chartSeriesCache = {};
+    let confirmCallback = null;
+    let pendingWifiSsid = null;
+    let toastTimer = null;
+
+    const ICO = {
+      refresh: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
+      ext: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>',
+      play: '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+      pause: '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
+      stop: '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>',
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg, isErr = false) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.className = 'toast show' + (isErr ? ' err' : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.className = 'toast'; }, 2800);
+    }
+
+    function fmtUptime(sec) {
+      const d = Math.floor(sec / 86400);
+      const h = Math.floor((sec % 86400) / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (d > 0) return `Up ${d}d ${h}h ${m}m`;
+      if (h > 0) return `Up ${h}h ${m}m`;
+      return `Up ${m}m`;
+    }
+
+    function tempColor(c) {
+      if (c == null) return '';
+      if (c >= 80) return 'c-red';
+      if (c >= 65) return 'c-amber';
+      return 'c-green';
+    }
+
+    function pctColor(p) {
+      if (p >= 88) return '#ef4444';
+      if (p >= 70) return '#f59e0b';
+      return '#3b8eff';
+    }
+
+    function fmtRate(kbs) {
+      if (kbs >= 1024) return (kbs / 1024).toFixed(2) + ' MB/s';
+      return kbs.toFixed(0) + ' KB/s';
+    }
+
+    async function apiFetch(path, opts = {}) {
+      const headers = Object.assign({}, opts.headers || {});
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+      const res = await fetch(path, Object.assign({}, opts, { headers }));
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 401 && requirePin) {
+        openPairModal();
+        throw new Error('Unauthorized');
+      }
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    function openPairModal() {
+      $('pairErr').textContent = '';
+      $('pinInput').value = '';
+      $('pairOverlay').classList.add('open');
+      setTimeout(() => $('pinInput').focus(), 80);
+    }
+
+    function closePairModal() {
+      $('pairOverlay').classList.remove('open');
+    }
+
+    async function submitPair() {
+      const pin = $('pinInput').value.trim();
+      if (pin.length !== 6) {
+        $('pairErr').textContent = 'Enter a 6-digit PIN.';
+        return;
+      }
+      $('pairErr').textContent = '';
+      try {
+        const res = await fetch('/api/pair', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ pin }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          $('pairErr').textContent = data.error || 'Invalid PIN';
+          return;
+        }
+        token = data.token;
+        localStorage.setItem(TOKEN_KEY, token);
+        closePairModal();
+        showToast('Paired with UziMonitor');
+        connectWs();
+      } catch (e) {
+        $('pairErr').textContent = 'Connection error';
+      }
+    }
+
+    function connectWs() {
+      clearTimeout(wsReconnectTimer);
+      if (ws) { try { ws.close(); } catch (_) {} ws = null; }
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+      const sock = new WebSocket(`${proto}//${location.host}/ws${qs}`);
+      ws = sock;
+
+      sock.onopen = () => {
+        $('connDot').classList.add('ok');
+      };
+
+      sock.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'init') {
+            if (Array.isArray(msg.history)) historyPts = msg.history;
+            if (msg.energy_stats) onEnergyStats(msg.energy_stats);
+            if (msg.telemetry) onTelemetry(msg.telemetry, false);
+            if (msg.controls) onControls(msg.controls);
+          } else if (msg.type === 'telemetry' && msg.telemetry) {
+            if (msg.energy_stats) onEnergyStats(msg.energy_stats);
+            onTelemetry(msg.telemetry, true);
+          } else if (msg.type === 'controls' && msg.controls) {
+            onControls(msg.controls);
+          }
+        } catch (_) {}
+      };
+
+      sock.onclose = () => {
+        $('connDot').classList.remove('ok');
+        if (ws === sock) {
+          wsReconnectTimer = setTimeout(checkAuthAndConnect, 2500);
+        }
+      };
+
+      sock.onerror = () => { try { sock.close(); } catch (_) {} };
+    }
+
+    async function checkAuthAndConnect() {
+      try {
+        const info = await fetch('/api/info').then(r => r.json());
+        requirePin = !!info.require_pin;
+        $('hostTitle').textContent = info.hostname || 'UziMonitor';
+        $('logoutBtn').style.display = requirePin ? '' : 'none';
+        if (requirePin) {
+          if (!token) { openPairModal(); return; }
+          const chk = await fetch('/api/auth/check', {
+            headers: { 'Authorization': 'Bearer ' + token }
+          });
+          if (chk.status === 401) {
+            localStorage.removeItem(TOKEN_KEY);
+            token = '';
+            openPairModal();
+            return;
+          }
+        }
+        connectWs();
+      } catch (_) {
+        $('connDot').classList.remove('ok');
+        wsReconnectTimer = setTimeout(checkAuthAndConnect, 3000);
+      }
+    }
+
+    function onTelemetry(t, appendLive) {
+      latestTelemetry = t;
+      if (appendLive) {
+        const netRx = (t.network || []).reduce((s, n) => s + n.rx_kbs, 0);
+        const netTx = (t.network || []).reduce((s, n) => s + n.tx_kbs, 0);
+        const last = historyPts[historyPts.length - 1];
+        if (!last || (t.ts - last.ts) >= 2) {
+          historyPts.push({
+            ts: t.ts,
+            cpu_pct: t.cpu.usage_pct,
+            ram_pct: t.memory.used_pct,
+            cpu_temp_c: t.temps.cpu_package_c,
+            nvme_temp_c: t.temps.nvme_ctrl_c ?? t.temps.nvme_composite_c,
+            power_w: t.power.display_w,
+            net_rx_kbs: netRx,
+            net_tx_kbs: netTx,
+          });
+          if (historyPts.length > 6000) historyPts.shift();
+        }
+      }
+      renderMonitor(t);
+    }
+
+    function onEnergyStats(e) {
+      latestEnergyStats = e;
+      $('enWallW').textContent = e.avg_wall_w != null ? `${e.avg_wall_w.toFixed(1)} W` : '—';
+      $('enDayKwh').textContent = e.daily_kwh != null ? `${e.daily_kwh.toFixed(2)} kWh` : '—';
+      $('enMonKwh').textContent = e.monthly_kwh != null ? `${e.monthly_kwh.toFixed(1)} kWh` : '—';
+      $('enCostBrl').textContent = e.monthly_cost_brl != null ? `R$ ${e.monthly_cost_brl.toFixed(2)}` : '—';
+      $('energyCfgBtn').textContent = `⚙️ R$ ${e.kwh_price_brl.toFixed(2)}/kWh`;
+    }
+
+    function renderMonitor(t) {
+      $('hostTitle').textContent = t.hostname || 'UziMonitor';
+      $('uptimeSub').textContent = `${t.lan_ip} · ${fmtUptime(t.uptime_secs)}`;
+
+      // KPIs
+      $('kpiCpu').textContent = `${t.cpu.usage_pct.toFixed(0)}%`;
+      $('kpiCpuFreq').textContent = t.cpu.avg_mhz ? `${(t.cpu.avg_mhz / 1000).toFixed(2)} GHz` : '';
+      $('kpiCpuSub').textContent = `Load ${t.load_avg.map(v => v.toFixed(2)).join(' · ')}`;
+
+      const pwr = t.power.display_w;
+      $('kpiPower').textContent = pwr != null ? `${pwr.toFixed(1)}W` : '—';
+      $('kpiAcBadge').textContent = t.power.ac_online ? '🔌 AC' : '🔋 BAT';
+      $('kpiPowerSub').textContent = t.power.battery
+        ? `Bat ${t.power.battery.capacity_pct}% (${t.power.battery.status})`
+        : t.power.display_source;
+
+      const cpuT = t.temps.cpu_package_c;
+      const nvmeT = t.temps.nvme_ctrl_c ?? t.temps.nvme_composite_c;
+      $('kpiTemp').textContent = cpuT != null ? `${cpuT.toFixed(0)}°C` : '—';
+      $('kpiTemp').className = 'kpi-val ' + tempColor(cpuT);
+      $('kpiNvmeBadge').textContent = nvmeT != null ? `SSD ${nvmeT.toFixed(0)}°` : '';
+      $('kpiTempSub').textContent = `Max ${t.temps.max_c.toFixed(0)}°C · PCH ${t.temps.pch_c != null ? t.temps.pch_c.toFixed(0) + '°C' : '—'}`;
+
+      $('kpiRam').textContent = `${t.memory.used_pct.toFixed(0)}%`;
+      $('kpiSwapBadge').textContent = `zRAM ${t.memory.swap_pct.toFixed(0)}%`;
+      $('kpiRamSub').textContent = `${(t.memory.used_mb / 1024).toFixed(1)} / ${(t.memory.total_mb / 1024).toFixed(1)} GB`;
+
+      // Charts
+      renderCharts();
+
+      // Energy & Thermal pills
+      const srcBase = t.power.display_source || '';
+      const trackInfo = latestEnergyStats && latestEnergyStats.samples > 1
+        ? ` · Tracked ${latestEnergyStats.window_hours.toFixed(1)}h (${latestEnergyStats.tracked_wh.toFixed(1)} Wh)`
+        : '';
+      $('powerSourceLbl').textContent = srcBase + trackInfo;
+      const ep = [];
+      if (t.power.psys_w != null) ep.push(chip('Platform', `${t.power.psys_w.toFixed(1)} W`));
+      if (t.power.package_w != null) ep.push(chip('CPU Pkg', `${t.power.package_w.toFixed(1)} W`));
+      if (t.power.core_w != null) ep.push(chip('Cores', `${t.power.core_w.toFixed(1)} W`));
+      if (t.power.uncore_w != null) ep.push(chip('iGPU', `${t.power.uncore_w.toFixed(1)} W`));
+      if (t.power.dram_w != null) ep.push(chip('DRAM', `${t.power.dram_w.toFixed(1)} W`));
+      if (t.power.battery) {
+        const b = t.power.battery;
+        ep.push(chip('BAT0', `${b.capacity_pct}%${b.health_pct != null ? ` · Health ${b.health_pct.toFixed(0)}%` : ''}`));
+        if (b.energy_wh != null && b.full_wh != null) {
+          ep.push(chip('Charge', `${b.energy_wh.toFixed(1)} / ${b.full_wh.toFixed(1)} Wh`));
+        }
+      }
+      for (const per of (t.power.peripherals || [])) {
+        ep.push(chip(per.name, per.capacity_pct != null ? `${per.capacity_pct}%` : (per.online ? per.status : 'Idle')));
+      }
+      $('energyPills').innerHTML = ep.join('');
+
+      const tp = [];
+      if (cpuT != null) tp.push(chip('CPU Pkg', `${cpuT.toFixed(1)}°C`, tempColor(cpuT)));
+      if (t.temps.nvme_composite_c != null) tp.push(chip('NVMe', `${t.temps.nvme_composite_c.toFixed(1)}°C`, tempColor(t.temps.nvme_composite_c)));
+      if (t.temps.nvme_nand_c != null) tp.push(chip('NVMe NAND', `${t.temps.nvme_nand_c.toFixed(1)}°C`, tempColor(t.temps.nvme_nand_c)));
+      if (t.temps.nvme_ctrl_c != null) tp.push(chip('NVMe Ctrl', `${t.temps.nvme_ctrl_c.toFixed(1)}°C`, tempColor(t.temps.nvme_ctrl_c)));
+      if (t.temps.pch_c != null) tp.push(chip('Chipset', `${t.temps.pch_c.toFixed(1)}°C`, tempColor(t.temps.pch_c)));
+      $('thermalPills').innerHTML = tp.join('');
+
+      // GPU & Cores
+      $('gpuMeta').textContent = t.gpu
+        ? `${t.gpu.name}: ${t.gpu.act_mhz} / ${t.gpu.max_mhz} MHz`
+        : `${t.cpu.processes} procs`;
+      $('coresGrid').innerHTML = (t.cpu.cores_pct || []).map((p, i) => `
+        <div class="core-cell">
+          <div class="core-top"><span>C${i}</span><span>${p.toFixed(0)}%</span></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${p}%;background:${pctColor(p)}"></div></div>
+        </div>
+      `).join('');
+
+      // Disks & Network
+      $('diskIoMeta').textContent = `R ${t.disk_io.read_mbs.toFixed(1)} · W ${t.disk_io.write_mbs.toFixed(1)} MB/s`;
+      $('disksList').innerHTML = (t.disks || []).map(d => `
+        <div class="list-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+          <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
+            <span>💾 ${esc(d.label)} <span style="color:var(--muted);font-weight:500;">(${esc(d.mount)})</span></span>
+            <span>${d.used_gb.toFixed(1)} / ${d.total_gb.toFixed(1)} GB (${d.used_pct.toFixed(0)}%)</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${d.used_pct}%;background:${pctColor(d.used_pct)}"></div></div>
+        </div>
+      `).join('');
+
+      $('netPills').innerHTML = (t.network || []).map(n => `
+        <span class="chip">
+          <span class="status-dot ${n.up ? 'active' : ''}"></span>
+          <b>${n.kind === 'wifi' ? 'Wi-Fi' : 'LAN'}</b>
+          <span class="muted">${esc(n.iface)}</span>
+          ↓${fmtRate(n.rx_kbs)} ↑${fmtRate(n.tx_kbs)}
+        </span>
+      `).join('');
+    }
+
+    function renderCharts() {
+      const nowTs = latestTelemetry ? latestTelemetry.ts : Math.floor(Date.now() / 1000);
+      const cutoff = nowTs - chartWindowMins * 60;
+      const pts = historyPts.filter(p => p.ts >= cutoff);
+      const series = pts.length >= 2 ? pts : historyPts.slice(-30);
+      const tsList = series.map(p => p.ts);
+
+      drawAreaChart('chartCpu', tsList, series.map(p => p.cpu_pct), 0, 100, '#3b8eff', 'statCpu', '%');
+      drawAreaChart('chartPower', tsList, series.map(p => p.power_w), 0, null, '#06b6d4', 'statPower', 'W');
+      drawDualChart(
+        'chartTemp',
+        tsList,
+        series.map(p => p.cpu_temp_c),
+        series.map(p => p.nvme_temp_c),
+        20, 95, '#f59e0b', '#a855f7', 'statTemp', '°C'
+      );
+      drawDualChart(
+        'chartNet',
+        tsList,
+        series.map(p => p.net_rx_kbs),
+        series.map(p => p.net_tx_kbs),
+        0, null, '#22c55e', '#3b8eff', 'statNet', ' KB/s'
+      );
+    }
+
+    function fmtClock(ts) {
+      if (!ts) return '';
+      const d = new Date(ts * 1000);
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function drawAreaChart(svgId, tsList, rawVals, fixedMin, fixedMax, color, statId, unit) {
+      const svg = $(svgId);
+      const pairs = [];
+      for (let i = 0; i < rawVals.length; i++) {
+        if (rawVals[i] != null) pairs.push({ ts: tsList[i], v: rawVals[i] });
+      }
+      if (pairs.length < 2) {
+        svg.innerHTML = `<text x="140" y="42" text-anchor="middle" fill="#64748b" font-size="11">Collecting samples...</text>`;
+        $(statId).textContent = '—';
+        delete chartSeriesCache[svgId];
+        return;
+      }
+      const vals = pairs.map(p => p.v);
+      const min = fixedMin != null ? fixedMin : Math.min(...vals);
+      const rawMax = Math.max(...vals);
+      const max = fixedMax != null ? fixedMax : Math.max(rawMax * 1.15, min + 5);
+      const span = Math.max(max - min, 1);
+      const w = 280, h = 76, pad = 4;
+      const coords = vals.map((v, i) => {
+        const x = (i / (vals.length - 1)) * w;
+        const y = h - pad - ((Math.max(min, Math.min(max, v)) - min) / span) * (h - pad * 2);
+        return [x.toFixed(1), y.toFixed(1)];
+      });
+      const line = coords.map(c => c.join(',')).join(' ');
+      const area = `0,${h} ${line} ${w},${h}`;
+      const last = vals[vals.length - 1];
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const defaultText = `Now ${last.toFixed(1)}${unit} · Avg ${avg.toFixed(1)}${unit}`;
+      if (!chartSeriesCache[svgId]?.scrubbing) $(statId).textContent = defaultText;
+      svg.innerHTML = `
+        <polygon points="${area}" fill="${color}" fill-opacity="0.18"/>
+        <polyline points="${line}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round"/>
+        <line class="scrub-line" x1="0" y1="0" x2="0" y2="${h}" stroke="#eef3fb" stroke-opacity="0.65" stroke-width="1" style="display:none;"/>
+      `;
+      chartSeriesCache[svgId] = {
+        mode: 'single', pairs, statId, unit, defaultText, scrubbing: chartSeriesCache[svgId]?.scrubbing || false
+      };
+    }
+
+    function drawDualChart(svgId, tsList, s1, s2, fixedMin, fixedMax, c1, c2, statId, unit) {
+      const svg = $(svgId);
+      const clean1 = s1.map(v => v == null ? null : v);
+      const clean2 = s2.map(v => v == null ? null : v);
+      const all = [...clean1, ...clean2].filter(v => v != null);
+      if (all.length < 2) {
+        svg.innerHTML = `<text x="140" y="42" text-anchor="middle" fill="#64748b" font-size="11">Collecting samples...</text>`;
+        $(statId).textContent = '—';
+        delete chartSeriesCache[svgId];
+        return;
+      }
+      const min = fixedMin != null ? fixedMin : Math.min(...all);
+      const max = fixedMax != null ? fixedMax : Math.max(Math.max(...all) * 1.15, min + 10);
+      const span = Math.max(max - min, 1);
+      const w = 280, h = 76, pad = 4;
+      const mkLine = (arr) => {
+        const pts = [];
+        for (let i = 0; i < arr.length; i++) {
+          if (arr[i] == null) continue;
+          const x = (i / Math.max(arr.length - 1, 1)) * w;
+          const y = h - pad - ((Math.max(min, Math.min(max, arr[i])) - min) / span) * (h - pad * 2);
+          pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
+        }
+        return pts.join(' ');
+      };
+      const l1 = mkLine(clean1);
+      const l2 = mkLine(clean2);
+      const v1 = [...clean1].reverse().find(v => v != null);
+      const v2 = [...clean2].reverse().find(v => v != null);
+      const defaultText = `${v1 != null ? v1.toFixed(1) : '—'} / ${v2 != null ? v2.toFixed(1) : '—'}${unit}`;
+      if (!chartSeriesCache[svgId]?.scrubbing) $(statId).textContent = defaultText;
+      svg.innerHTML = `
+        ${l2 ? `<polyline points="${l2}" fill="none" stroke="${c2}" stroke-width="1.8" stroke-dasharray="3,2"/>` : ''}
+        ${l1 ? `<polyline points="${l1}" fill="none" stroke="${c1}" stroke-width="2.2" stroke-linejoin="round"/>` : ''}
+        <line class="scrub-line" x1="0" y1="0" x2="0" y2="${h}" stroke="#eef3fb" stroke-opacity="0.65" stroke-width="1" style="display:none;"/>
+      `;
+      chartSeriesCache[svgId] = {
+        mode: 'dual', tsList, s1: clean1, s2: clean2, statId, unit, defaultText, scrubbing: chartSeriesCache[svgId]?.scrubbing || false
+      };
+    }
+
+    function bindChartScrubbing() {
+      for (const svgId of ['chartCpu', 'chartPower', 'chartTemp', 'chartNet']) {
+        const svg = $(svgId);
+        const onMove = (ev) => {
+          const meta = chartSeriesCache[svgId];
+          if (!meta) return;
+          const rect = svg.getBoundingClientRect();
+          const frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+          const x = (frac * 280).toFixed(1);
+          const line = svg.querySelector('.scrub-line');
+          if (line) {
+            line.setAttribute('x1', x);
+            line.setAttribute('x2', x);
+            line.style.display = '';
+          }
+          meta.scrubbing = true;
+          if (meta.mode === 'single') {
+            const idx = Math.round(frac * (meta.pairs.length - 1));
+            const pt = meta.pairs[idx];
+            if (pt) $(meta.statId).textContent = `@${fmtClock(pt.ts)} · ${pt.v.toFixed(1)}${meta.unit}`;
+          } else {
+            const idx = Math.round(frac * (meta.tsList.length - 1));
+            const a = meta.s1[idx], b = meta.s2[idx];
+            $(meta.statId).textContent = `@${fmtClock(meta.tsList[idx])} · ${a != null ? a.toFixed(1) : '—'} / ${b != null ? b.toFixed(1) : '—'}${meta.unit}`;
+          }
+        };
+        const onEnd = () => {
+          const meta = chartSeriesCache[svgId];
+          if (!meta) return;
+          meta.scrubbing = false;
+          const line = svg.querySelector('.scrub-line');
+          if (line) line.style.display = 'none';
+          $(meta.statId).textContent = meta.defaultText;
+        };
+        svg.addEventListener('pointerdown', (e) => { svg.setPointerCapture(e.pointerId); onMove(e); });
+        svg.addEventListener('pointermove', (e) => { if (e.buttons > 0 || e.pointerType === 'mouse') onMove(e); });
+        svg.addEventListener('pointerup', onEnd);
+        svg.addEventListener('pointercancel', onEnd);
+        svg.addEventListener('pointerleave', onEnd);
+      }
+    }
+
+    function onControls(c) {
+      latestControls = c;
+      $('privBanner').style.display = (!c.privileged_helper_installed || !c.rapl_readable) ? '' : 'none';
+
+      // Quick Toggles
+      const tiles = [
+        {
+          id: 'wifi', ico: '📶', name: 'Wi-Fi',
+          on: c.wifi.enabled, cls: 'on',
+          state: c.wifi.enabled ? (c.wifi.ssid || 'Enabled') : 'Off (LAN active)',
+          onClick: () => runAction({ action: 'set_wifi', enabled: !c.wifi.enabled }),
+        },
+        {
+          id: 'bt', ico: '🔵', name: 'Bluetooth',
+          on: c.bluetooth.powered, cls: 'on',
+          state: c.bluetooth.powered
+            ? `${c.bluetooth.devices.filter(d => d.connected).length} connected`
+            : 'Powered Off',
+          onClick: () => runAction({ action: 'set_bluetooth', enabled: !c.bluetooth.powered }),
+        },
+      ];
+
+      if (c.lenovo.available) {
+        tiles.push(
+          {
+            id: 'cons', ico: '🔋', name: 'Conservation',
+            on: !!c.lenovo.conservation_mode, cls: 'on-green',
+            state: c.lenovo.conservation_mode ? 'Capped ~60%' : 'Full 100%',
+            onClick: () => runAction({ action: 'set_lenovo', feature: 'conservation_mode', enabled: !c.lenovo.conservation_mode }),
+          },
+          {
+            id: 'cam', ico: '📷', name: 'Webcam',
+            on: !!c.lenovo.camera_power, cls: 'on',
+            state: c.lenovo.camera_power ? 'Powered On' : 'Hardware Off',
+            onClick: () => runAction({ action: 'set_lenovo', feature: 'camera_power', enabled: !c.lenovo.camera_power }),
+          },
+          {
+            id: 'fn', ico: '⌨️', name: 'Fn Lock',
+            on: !!c.lenovo.fn_lock, cls: 'on',
+            state: c.lenovo.fn_lock ? 'F1–F12 Primary' : 'Media Keys',
+            onClick: () => runAction({ action: 'set_lenovo', feature: 'fn_lock', enabled: !c.lenovo.fn_lock }),
+          },
+          {
+            id: 'usb', ico: '🔌', name: 'USB Charge',
+            on: !!c.lenovo.usb_charging, cls: 'on-green',
+            state: c.lenovo.usb_charging ? 'Always On' : 'Off when idle',
+            onClick: () => runAction({ action: 'set_lenovo', feature: 'usb_charging', enabled: !c.lenovo.usb_charging }),
+          }
+        );
+      }
+
+      const grid = $('toggleGrid');
+      grid.innerHTML = tiles.map((t, i) => `
+        <button class="tile ${t.on ? t.cls : ''}" data-tidx="${i}">
+          <div class="tile-left">
+            <span class="tile-ico">${t.ico}</span>
+            <div class="tile-txt">
+              <span class="tile-name">${esc(t.name)}</span>
+              <span class="tile-state">${esc(t.state)}</span>
+            </div>
+          </div>
+          <span class="switch-dot"></span>
+        </button>
+      `).join('');
+      grid.querySelectorAll('.tile').forEach(btn => {
+        btn.onclick = () => tiles[Number(btn.dataset.tidx)].onClick();
+      });
+
+      // Power Profile
+      $('profileMeta').textContent = c.power_profile.active;
+      $('profileGroup').querySelectorAll('.seg-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.profile === c.power_profile.active);
+      });
+
+      // Audio
+      $('volMeta').textContent = c.audio.muted ? `${c.audio.volume_pct}% (Muted)` : `${c.audio.volume_pct}%`;
+      $('muteBtn').textContent = c.audio.muted ? '🔇' : '🔊';
+      $('volSlider').value = Math.min(150, c.audio.volume_pct);
+      $('sinksRow').innerHTML = (c.audio.sinks || []).map(s => `
+        <button class="btn sm ${s.active ? 'primary' : ''}" data-sink="${esc(s.name)}">
+          ${s.active ? '✓ ' : ''}${esc(s.description)}
+        </button>
+      `).join('');
+      $('sinksRow').querySelectorAll('[data-sink]').forEach(b => {
+        b.onclick = () => runAction({ action: 'set_audio_sink', name: b.dataset.sink });
+      });
+
+      // Display
+      $('displayMeta').textContent = c.display.screen_locked === true
+        ? '🔒 Locked'
+        : (c.display.screen_locked === false ? '🔓 Unlocked' : 'Session');
+      $('brightRow').style.display = c.display.backlight_available ? 'flex' : 'none';
+      if (c.display.brightness_pct != null) {
+        $('brightSlider').value = c.display.brightness_pct;
+        $('brightVal').textContent = `${c.display.brightness_pct}%`;
+      }
+
+      // Bluetooth devices
+      $('btCount').textContent = `${c.bluetooth.devices.length} paired`;
+      $('btList').innerHTML = c.bluetooth.devices.length
+        ? c.bluetooth.devices.map(d => `
+            <div class="list-row">
+              <div class="row-main">
+                <div class="row-title">
+                  <span class="status-dot ${d.connected ? 'active' : ''}"></span>
+                  <span>${esc(d.name)}</span>
+                </div>
+                <div class="row-sub">${esc(d.mac)}${d.battery_pct != null ? ` · 🔋 ${d.battery_pct}%` : ''}</div>
+              </div>
+              <div class="row-actions">
+                <button class="btn sm ${d.connected ? 'warn' : 'primary'}" data-bt-mac="${esc(d.mac)}" data-bt-conn="${!d.connected}">
+                  ${d.connected ? 'Disconnect' : 'Connect'}
+                </button>
+              </div>
+            </div>
+          `).join('')
+        : '<div class="card-meta">No paired Bluetooth devices.</div>';
+
+      $('btList').querySelectorAll('[data-bt-mac]').forEach(b => {
+        b.onclick = () => runAction({
+          action: 'bt_device',
+          mac: b.dataset.btMac,
+          connect: b.dataset.btConn === 'true',
+        });
+      });
+
+      // Services
+      const host = location.hostname;
+      $('servicesList').innerHTML = (c.services || []).map(s => {
+        const isUp = s.active_state === 'active';
+        const webUrl = s.web_port
+          ? `${s.web_https ? 'https' : 'http'}://${host}:${s.web_port}${s.web_path || ''}`
+          : null;
+        return `
+          <div class="list-row">
+            <div class="row-main">
+              <div class="row-title">
+                <span class="status-dot ${isUp ? 'active' : (s.active_state === 'failed' ? 'failed' : '')}"></span>
+                <span>${esc(s.label)}</span>
+              </div>
+              <div class="row-sub">
+                ${esc(s.active_state)} (${esc(s.sub_state)})
+                ${s.memory_mb != null ? ` · ${s.memory_mb.toFixed(1)} MB` : ''}
+                ${s.system ? ' · system' : ''}
+              </div>
+            </div>
+            <div class="row-actions">
+              ${webUrl ? `<a class="btn sm" href="${webUrl}" target="_blank" rel="noopener" title="Open Web UI">${ICO.ext}</a>` : ''}
+              <button class="btn sm" data-svc-logs="${esc(s.unit)}" data-svc-label="${esc(s.label)}" title="View Logs">📄</button>
+              <button class="btn sm primary" data-svc-unit="${esc(s.unit)}" data-svc-op="restart" title="Restart">${ICO.refresh}</button>
+              <button class="btn sm ${isUp ? 'danger' : ''}" data-svc-unit="${esc(s.unit)}" data-svc-op="${isUp ? 'stop' : 'start'}" title="${isUp ? 'Stop' : 'Start'}">
+                ${isUp ? ICO.stop : ICO.play}
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      $('servicesList').querySelectorAll('[data-svc-logs]').forEach(b => {
+        b.onclick = () => openLogsModal(b.dataset.svcLogs, b.dataset.svcLabel);
+      });
+
+      $('servicesList').querySelectorAll('[data-svc-unit]').forEach(b => {
+        b.onclick = () => {
+          const unit = b.dataset.svcUnit;
+          const op = b.dataset.svcOp;
+          if (op === 'stop') {
+            askConfirm(`Stop ${unit}?`, `This will stop the background service ${unit}.`, () =>
+              runAction({ action: 'service_action', unit, op })
+            );
+          } else {
+            runAction({ action: 'service_action', unit, op });
+          }
+        };
+      });
+    }
+
+    async function runAction(payload) {
+      try {
+        const res = await apiFetch('/api/action', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        if (res.controls) onControls(res.controls);
+        if (res.message) showToast(res.message);
+      } catch (e) {
+        showToast(e.message || 'Action failed', true);
+      }
+    }
+
+    async function refreshControls() {
+      try {
+        const res = await apiFetch('/api/controls');
+        if (res.controls) onControls(res.controls);
+      } catch (e) {
+        showToast(e.message || 'Failed to refresh controls', true);
+      }
+    }
+
+    function fmtMem(mb) {
+      if (mb >= 1024) return (mb / 1024).toFixed(2) + ' GB';
+      return mb.toFixed(1) + ' MB';
+    }
+
+    async function loadOpenApps() {
+      try {
+        const res = await apiFetch('/api/apps');
+        const apps = res.apps || [];
+        $('appsList').innerHTML = apps.length
+          ? apps.map(a => `
+              <div class="list-row">
+                <div class="row-main">
+                  <div class="row-title">
+                    <span class="status-dot active"></span>
+                    <span>${esc(a.name)}</span>
+                  </div>
+                  <div class="row-sub">
+                    ${fmtMem(a.memory_mb)} · ${a.tasks} tasks${a.uptime_secs != null ? ` · ${fmtUptime(a.uptime_secs)}` : ''}
+                  </div>
+                </div>
+                <div class="row-actions">
+                  <button class="btn sm warn" data-close-scope="${esc(a.scope)}" data-close-name="${esc(a.name)}" data-close-force="false">Close</button>
+                  <button class="btn sm danger" data-close-scope="${esc(a.scope)}" data-close-name="${esc(a.name)}" data-close-force="true" title="Force Kill (SIGKILL)">⚡</button>
+                </div>
+              </div>
+            `).join('')
+          : '<div class="card-meta">No open GUI applications detected.</div>';
+
+        $('appsList').querySelectorAll('[data-close-scope]').forEach(b => {
+          b.onclick = () => {
+            const scope = b.dataset.closeScope;
+            const name = b.dataset.closeName;
+            const force = b.dataset.closeForce === 'true';
+            askConfirm(
+              force ? `Force kill ${name}?` : `Close ${name}?`,
+              force
+                ? `Immediately sends SIGKILL to all processes of ${name} (unsaved work will be lost).`
+                : `Gracefully closes ${name} and all its child processes.`,
+              async () => {
+                await runAction({ action: 'close_app', scope, force });
+                setTimeout(() => { loadOpenApps(); loadProcesses(); }, 600);
+              }
+            );
+          };
+        });
+      } catch (e) {
+        $('appsList').innerHTML = `<div class="card-meta c-red">${esc(e.message)}</div>`;
+      }
+    }
+
+    async function loadProcesses() {
+      try {
+        const res = await apiFetch(`/api/processes?sort=${procSort}`);
+        const list = res.processes || [];
+        $('procList').innerHTML = list.map(p => `
+          <div class="list-row">
+            <div class="row-main">
+              <div class="row-title">${esc(p.name)} <span style="color:var(--muted);font-weight:500;">#${p.pid}</span></div>
+              <div class="row-sub">CPU ${p.cpu_pct.toFixed(1)}% · RAM ${p.mem_mb.toFixed(1)} MB</div>
+            </div>
+            <div class="row-actions">
+              ${p.owned_by_user ? `<button class="btn sm danger" data-kill-pid="${p.pid}" data-kill-name="${esc(p.name)}">Kill</button>` : ''}
+            </div>
+          </div>
+        `).join('');
+        $('procList').querySelectorAll('[data-kill-pid]').forEach(b => {
+          b.onclick = () => {
+            const pid = Number(b.dataset.killPid);
+            const name = b.dataset.killName;
+            askConfirm(`Terminate ${name}?`, `Send SIGTERM to PID ${pid}?`, async () => {
+              await runAction({ action: 'kill_process', pid });
+              setTimeout(loadProcesses, 400);
+            });
+          };
+        });
+      } catch (e) {
+        showToast(e.message || 'Failed to load processes', true);
+      }
+    }
+
+    async function scanWifi() {
+      $('wifiList').innerHTML = '<div class="card-meta">Scanning Wi-Fi networks...</div>';
+      try {
+        const res = await apiFetch('/api/wifi/scan');
+        const nets = res.networks || [];
+        if (!nets.length) {
+          $('wifiList').innerHTML = '<div class="card-meta">No networks found (is Wi-Fi enabled?).</div>';
+          return;
+        }
+        $('wifiList').innerHTML = nets.map(n => `
+          <div class="list-row">
+            <div class="row-main">
+              <div class="row-title">
+                <span class="status-dot ${n.in_use ? 'active' : ''}"></span>
+                <span>${esc(n.ssid)}</span>
+              </div>
+              <div class="row-sub">Signal ${n.signal}% · ${esc(n.security)}</div>
+            </div>
+            <div class="row-actions">
+              ${n.in_use
+                ? '<span class="card-meta c-green">Connected</span>'
+                : `<button class="btn sm primary" data-wifi-ssid="${esc(n.ssid)}">Connect</button>`}
+            </div>
+          </div>
+        `).join('');
+        $('wifiList').querySelectorAll('[data-wifi-ssid]').forEach(b => {
+          b.onclick = () => {
+            pendingWifiSsid = b.dataset.wifiSsid;
+            $('wifiPwTitle').textContent = `Connect to ${pendingWifiSsid}`;
+            $('wifiPwInput').value = '';
+            $('wifiPwOverlay').classList.add('open');
+          };
+        });
+      } catch (e) {
+        $('wifiList').innerHTML = `<div class="card-meta c-red">${esc(e.message)}</div>`;
+      }
+    }
+
+    function askConfirm(title, body, cb) {
+      confirmCallback = cb;
+      $('confirmTitle').textContent = title;
+      $('confirmBody').textContent = body;
+      $('confirmOverlay').classList.add('open');
+    }
+
+    function chip(label, val, cls = '') {
+      return `<span class="chip"><span class="muted">${esc(label)}</span> <b class="${cls}">${esc(val)}</b></span>`;
+    }
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      })[m]);
+    }
+
+    async function loadUpdatesCached() {
+      try {
+        const res = await apiFetch('/api/updates');
+        if (res.updates) renderUpdates(res.updates);
+      } catch (_) {}
+    }
+
+    async function triggerUpdatesCheck() {
+      try {
+        $('checkUpdatesBtn').disabled = true;
+        $('checkUpdatesBtn').textContent = '⏳ Checking...';
+        const res = await apiFetch('/api/updates/check', { method: 'POST' });
+        if (res.updates) renderUpdates(res.updates);
+        scheduleUpdatesPoll();
+      } catch (e) {
+        $('checkUpdatesBtn').disabled = false;
+        $('checkUpdatesBtn').textContent = '🔍 Check Updates';
+        showToast(e.message || 'Update check failed', true);
+      }
+    }
+
+    function scheduleUpdatesPoll() {
+      clearTimeout(updatesPollTimer);
+      updatesPollTimer = setTimeout(async () => {
+        try {
+          const res = await apiFetch('/api/updates');
+          if (res.updates) {
+            renderUpdates(res.updates);
+            if (res.updates.checking) {
+              scheduleUpdatesPoll();
+            } else {
+              showToast(`Updates: ${res.updates.dnf_count} DNF · ${res.updates.flatpak_count} Flatpak`);
+            }
+          }
+        } catch (_) {}
+      }, 1600);
+    }
+
+    function renderUpdates(u) {
+      latestUpdates = u;
+      $('checkUpdatesBtn').disabled = !!u.checking;
+      $('checkUpdatesBtn').textContent = u.checking ? '⏳ Checking...' : '🔍 Check Updates';
+
+      if (u.checking) {
+        $('updatesMeta').textContent = 'Checking DNF & Flatpak repositories in background...';
+        return;
+      }
+      if (!u.checked_at) {
+        $('updatesMeta').textContent = 'Tap Check Updates to inspect pending packages (on-demand only).';
+        $('updatesBadges').innerHTML = '';
+        $('updatesFilterGroup').style.display = 'none';
+        $('updatesList').innerHTML = '';
+        return;
+      }
+
+      const when = new Date(u.checked_at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      $('updatesMeta').textContent = `Last checked at ${when}` + (u.error ? ` · ${u.error}` : '');
+      $('updatesBadges').innerHTML = [
+        chip('DNF RPMs', String(u.dnf_count), u.dnf_count > 0 ? 'c-amber' : 'c-green'),
+        chip('Flatpak', String(u.flatpak_count), u.flatpak_count > 0 ? 'c-cyan' : 'c-green'),
+      ].join('');
+
+      const hasAny = (u.dnf_count + u.flatpak_count) > 0;
+      $('updatesFilterGroup').style.display = hasAny ? 'inline-flex' : 'none';
+      $('updatesFilterGroup').querySelector('[data-usrc="dnf"]').textContent = `DNF (${u.dnf_count})`;
+      $('updatesFilterGroup').querySelector('[data-usrc="flatpak"]').textContent = `Flatpak (${u.flatpak_count})`;
+
+      const list = updatesSrc === 'flatpak' ? (u.flatpak || []) : (u.dnf || []);
+      $('updatesList').innerHTML = list.length
+        ? list.map(p => `
+            <div class="list-row" style="padding:7px 9px;">
+              <div class="row-main">
+                <div class="row-title" style="font-size:12px;">${esc(p.name)}</div>
+                <div class="row-sub">${esc(p.version)} · ${esc(p.source)}</div>
+              </div>
+            </div>
+          `).join('')
+        : `<div class="card-meta c-green">✓ No pending ${updatesSrc.toUpperCase()} updates.</div>`;
+    }
+
+    function openLogsModal(unit, label) {
+      logsUnit = unit;
+      logsLabel = label;
+      $('logsTitle').textContent = `📄 ${label} (${unit})`;
+      $('logsContent').textContent = 'Loading logs...';
+      $('logsOverlay').classList.add('open');
+      stopLogsAuto();
+      fetchServiceLogs();
+    }
+
+    function closeLogsModal() {
+      stopLogsAuto();
+      $('logsOverlay').classList.remove('open');
+      logsUnit = null;
+    }
+
+    function stopLogsAuto() {
+      clearInterval(logsAutoTimer);
+      logsAutoTimer = null;
+      $('logsAutoBtn').classList.remove('primary');
+      $('logsAutoBtn').innerHTML = `${ICO.play} Auto (3s)`;
+    }
+
+    async function fetchServiceLogs() {
+      if (!logsUnit) return;
+      try {
+        const res = await apiFetch(`/api/service/logs?unit=${encodeURIComponent(logsUnit)}&lines=${logsLines}`);
+        const lines = res.logs?.lines || [];
+        const box = $('logsContent');
+        box.textContent = lines.length ? lines.join('\n') : '(No log entries found)';
+        box.scrollTop = box.scrollHeight;
+      } catch (e) {
+        $('logsContent').textContent = `Error: ${e.message}`;
+      }
+    }
+
+    // Event bindings
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.onclick = () => {
+        currentTab = btn.dataset.tab;
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.id === `tab-${currentTab}`));
+        if (currentTab === 'controls' || currentTab === 'services') refreshControls();
+        if (currentTab === 'services') loadUpdatesCached();
+        if (currentTab === 'processes') { loadOpenApps(); loadProcesses(); }
+      };
+    });
+
+    $('rangeGroup').querySelectorAll('.seg-btn').forEach(b => {
+      b.onclick = () => {
+        chartWindowMins = Number(b.dataset.mins);
+        $('rangeGroup').querySelectorAll('.seg-btn').forEach(x => x.classList.toggle('active', x === b));
+        renderCharts();
+      };
+    });
+
+    $('profileGroup').querySelectorAll('.seg-btn').forEach(b => {
+      b.onclick = () => runAction({ action: 'set_power_profile', profile: b.dataset.profile });
+    });
+
+    $('muteBtn').onclick = () => {
+      if (!latestControls) return;
+      runAction({ action: 'set_mute', muted: !latestControls.audio.muted });
+    };
+
+    let volTimer = null;
+    $('volSlider').oninput = (e) => {
+      const pct = Number(e.target.value);
+      $('volMeta').textContent = `${pct}%`;
+      clearTimeout(volTimer);
+      volTimer = setTimeout(() => runAction({ action: 'set_volume', pct }), 140);
+    };
+
+    let brightTimer = null;
+    $('brightSlider').oninput = (e) => {
+      const pct = Number(e.target.value);
+      $('brightVal').textContent = `${pct}%`;
+      clearTimeout(brightTimer);
+      brightTimer = setTimeout(() => runAction({ action: 'set_brightness', pct }), 140);
+    };
+
+    $('lockBtn').onclick = () => runAction({ action: 'screen_lock' });
+    $('wakeBtn').onclick = () => runAction({ action: 'screen_wake' });
+    $('scanWifiBtn').onclick = scanWifi;
+    $('refreshSvcBtn').onclick = refreshControls;
+    $('refreshAppsBtn').onclick = loadOpenApps;
+    $('refreshProcBtn').onclick = loadProcesses;
+    $('refreshBtn').onclick = () => {
+      refreshControls();
+      if (currentTab === 'processes') { loadOpenApps(); loadProcesses(); }
+      showToast('Refreshed');
+    };
+
+    $('logoutBtn').onclick = () => {
+      localStorage.removeItem(TOKEN_KEY);
+      token = '';
+      if (ws) try { ws.close(); } catch (_) {}
+      openPairModal();
+    };
+
+    $('procSortGroup').querySelectorAll('.seg-btn').forEach(b => {
+      b.onclick = () => {
+        procSort = b.dataset.sort;
+        $('procSortGroup').querySelectorAll('.seg-btn').forEach(x => x.classList.toggle('active', x === b));
+        loadProcesses();
+      };
+    });
+
+    document.querySelectorAll('[data-syspower]').forEach(b => {
+      b.onclick = () => {
+        const op = b.dataset.syspower;
+        if (op === 'lock') {
+          runAction({ action: 'screen_lock' });
+          return;
+        }
+        const labels = {
+          suspend: ['Suspend server?', 'Andreusd-Fedora will enter sleep mode and 24/7 services will pause.'],
+          reboot: ['Reboot Andreusd-Fedora?', 'All 24/7 services will restart after reboot (~30–60s).'],
+          poweroff: ['Power Off Andreusd-Fedora?', 'The 24/7 server will shut down completely until powered back on physically.'],
+        };
+        const [title, body] = labels[op];
+        askConfirm(title, body, () => runAction({ action: 'system_power', op }));
+      };
+    });
+
+    $('pairSubmitBtn').onclick = submitPair;
+    $('pinInput').onkeydown = (e) => { if (e.key === 'Enter') submitPair(); };
+
+    $('confirmCancelBtn').onclick = () => { $('confirmOverlay').classList.remove('open'); confirmCallback = null; };
+    $('confirmOkBtn').onclick = () => {
+      $('confirmOverlay').classList.remove('open');
+      const fn = confirmCallback;
+      confirmCallback = null;
+      if (fn) fn();
+    };
+
+    $('wifiPwCancel').onclick = () => { $('wifiPwOverlay').classList.remove('open'); pendingWifiSsid = null; };
+    $('wifiPwOk').onclick = async () => {
+      const ssid = pendingWifiSsid;
+      const password = $('wifiPwInput').value;
+      $('wifiPwOverlay').classList.remove('open');
+      pendingWifiSsid = null;
+      if (ssid) {
+        await runAction({ action: 'connect_wifi', ssid, password: password || null });
+        setTimeout(scanWifi, 1500);
+      }
+    };
+
+    // Logs modal events
+    $('logsCloseBtn').onclick = closeLogsModal;
+    $('logsRefreshBtn').onclick = fetchServiceLogs;
+    $('logsLinesGroup').querySelectorAll('.seg-btn').forEach(b => {
+      b.onclick = () => {
+        logsLines = Number(b.dataset.lines);
+        $('logsLinesGroup').querySelectorAll('.seg-btn').forEach(x => x.classList.toggle('active', x === b));
+        fetchServiceLogs();
+      };
+    });
+    $('logsAutoBtn').onclick = () => {
+      if (logsAutoTimer) {
+        stopLogsAuto();
+      } else {
+        $('logsAutoBtn').classList.add('primary');
+        $('logsAutoBtn').innerHTML = `${ICO.pause} Auto (3s)`;
+        logsAutoTimer = setInterval(fetchServiceLogs, 3000);
+      }
+    };
+
+    // Updates events
+    $('checkUpdatesBtn').onclick = triggerUpdatesCheck;
+    $('updatesFilterGroup').querySelectorAll('.seg-btn').forEach(b => {
+      b.onclick = () => {
+        updatesSrc = b.dataset.usrc;
+        $('updatesFilterGroup').querySelectorAll('.seg-btn').forEach(x => x.classList.toggle('active', x === b));
+        if (latestUpdates) renderUpdates(latestUpdates);
+      };
+    });
+
+    // Energy config modal events
+    $('energyCfgBtn').onclick = () => {
+      const e = latestEnergyStats || { kwh_price_brl: 0.95, base_overhead_w: 2.5, psu_efficiency: 0.85 };
+      $('enPriceInput').value = e.kwh_price_brl.toFixed(2);
+      $('enOverheadInput').value = e.base_overhead_w.toFixed(1);
+      $('enEffInput').value = e.psu_efficiency.toFixed(2);
+      $('energyOverlay').classList.add('open');
+    };
+    $('enCancelBtn').onclick = () => $('energyOverlay').classList.remove('open');
+    $('enSaveBtn').onclick = async () => {
+      const kwh_price_brl = parseFloat($('enPriceInput').value);
+      const base_overhead_w = parseFloat($('enOverheadInput').value);
+      const psu_efficiency = parseFloat($('enEffInput').value);
+      if (isNaN(kwh_price_brl) || kwh_price_brl <= 0) {
+        showToast('Invalid R$/kWh price', true);
+        return;
+      }
+      try {
+        const res = await apiFetch('/api/energy/config', {
+          method: 'POST',
+          body: JSON.stringify({
+            kwh_price_brl,
+            base_overhead_w: isNaN(base_overhead_w) ? undefined : base_overhead_w,
+            psu_efficiency: isNaN(psu_efficiency) ? undefined : psu_efficiency,
+          }),
+        });
+        if (res.energy_stats) onEnergyStats(res.energy_stats);
+        $('energyOverlay').classList.remove('open');
+        showToast(res.message || 'Saved');
+      } catch (err) {
+        showToast(err.message || 'Failed to save', true);
+      }
+    };
+
+    bindChartScrubbing();
+    checkAuthAndConnect();
+  </script>
+</body>
+</html>

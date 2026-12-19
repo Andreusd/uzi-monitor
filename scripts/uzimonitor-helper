@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Locked-down privileged helper for UziMonitor (/usr/local/sbin/uzimonitor-helper).
+# Strictly allowlisted hardware/system actions only.
+set -euo pipefail
+
+CMD="${1:-}"
+LENOVO_DIR="/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00"
+
+case "$CMD" in
+  set-lenovo)
+    FEATURE="${2:-}"
+    VAL="${3:-}"
+    case "$FEATURE" in
+      conservation_mode|camera_power|fn_lock|usb_charging) ;;
+      *) echo "Disallowed Lenovo feature: $FEATURE" >&2; exit 2 ;;
+    esac
+    case "$VAL" in
+      0|1) ;;
+      *) echo "Value must be 0 or 1" >&2; exit 2 ;;
+    esac
+    TARGET="${LENOVO_DIR}/${FEATURE}"
+    if [[ ! -w "$TARGET" ]]; then
+      echo "Sysfs node not writable: $TARGET" >&2
+      exit 1
+    fi
+    printf '%s' "$VAL" > "$TARGET"
+    ;;
+
+  set-backlight)
+    RAW="${2:-}"
+    if [[ ! "$RAW" =~ ^[0-9]+$ ]]; then
+      echo "Backlight value must be a non-negative integer" >&2
+      exit 2
+    fi
+    BL_DIR="$(find /sys/class/backlight -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1)"
+    if [[ -z "$BL_DIR" || ! -f "$BL_DIR/max_brightness" ]]; then
+      echo "No backlight device found" >&2
+      exit 1
+    fi
+    MAX_VAL="$(cat "$BL_DIR/max_brightness")"
+    if (( RAW < 1 )); then RAW=1; fi
+    if (( RAW > MAX_VAL )); then RAW="$MAX_VAL"; fi
+    printf '%s' "$RAW" > "$BL_DIR/brightness"
+    ;;
+
+  power)
+    OP="${2:-}"
+    case "$OP" in
+      suspend|reboot|poweroff)
+        exec /usr/bin/systemctl "$OP"
+        ;;
+      *)
+        echo "Disallowed power op: $OP" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+
+  service)
+    OP="${2:-}"
+    UNIT="${3:-}"
+    case "$OP" in
+      start|stop|restart) ;;
+      *) echo "Disallowed service op: $OP" >&2; exit 2 ;;
+    esac
+    case "$UNIT" in
+      plexmediaserver|plexmediaserver.service)
+        exec /usr/bin/systemctl "$OP" plexmediaserver.service
+        ;;
+      *)
+        echo "Service not in allowlist: $UNIT" >&2
+        exit 2
+        ;;
+    esac
+    ;;
+
+  *)
+    echo "Usage: uzimonitor-helper <set-lenovo|set-backlight|power|service> ..." >&2
+    exit 2
+    ;;
+esac
