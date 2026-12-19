@@ -3,14 +3,14 @@ use anyhow::Result;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::task::JoinHandle;
 use tracing::{debug, info, warn};
-use zbus::blocking::connection::Builder;
-use zbus::blocking::{Connection, Proxy};
+use zbus::connection::Builder;
+use zbus::object_server::SignalEmitter;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
-use zbus::{interface, SignalContext};
+use zbus::{Connection, Proxy, interface};
 
 const SNI_PATH: &str = "/StatusNotifierItem";
 const MENU_PATH: &str = "/MenuBar";
@@ -86,8 +86,8 @@ struct SharedTrayState {
     autostart_enabled: bool,
     revision: u32,
     icon_theme_path: String,
-    cmd_tx: Sender<TrayCommand>,
-    update_tx: Sender<TrayUpdate>,
+    cmd_tx: UnboundedSender<TrayCommand>,
+    update_tx: UnboundedSender<TrayUpdate>,
 }
 
 struct StatusNotifierItem {
@@ -158,10 +158,10 @@ impl StatusNotifierItem {
     fn scroll(&self, _delta: i32, _orientation: &str) {}
 
     #[zbus(signal)]
-    async fn new_icon(ctx: &SignalContext<'_>) -> zbus::Result<()>;
+    async fn new_icon(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 
     #[zbus(signal)]
-    async fn new_title(ctx: &SignalContext<'_>) -> zbus::Result<()>;
+    async fn new_title(emitter: &SignalEmitter<'_>) -> zbus::Result<()>;
 }
 
 type MenuItemTuple = (i32, HashMap<String, OwnedValue>, Vec<OwnedValue>);
@@ -439,7 +439,7 @@ impl DBusMenu {
     }
 
     #[zbus(signal)]
-    async fn layout_updated(ctx: &SignalContext<'_>, revision: u32, parent: i32)
+    async fn layout_updated(emitter: &SignalEmitter<'_>, revision: u32, parent: i32)
         -> zbus::Result<()>;
 }
 
@@ -504,15 +504,15 @@ fn open_live_logs() {
 }
 
 pub struct TrayHandle {
-    pub commands: Receiver<TrayCommand>,
-    update_tx: Sender<TrayUpdate>,
-    thread: Option<JoinHandle<()>>,
+    pub commands: UnboundedReceiver<TrayCommand>,
+    update_tx: UnboundedSender<TrayUpdate>,
+    task: Option<JoinHandle<()>>,
 }
 
 impl TrayHandle {
     pub fn start(url: String, pin: String) -> Result<Self> {
-        let (cmd_tx, cmd_rx) = mpsc::channel();
-        let (update_tx, update_rx) = mpsc::channel();
+        let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
+        let (update_tx, update_rx) = mpsc::unbounded_channel();
         let icons_dir = resolve_icons_dir();
         let autostart_enabled = is_linux_autostart_enabled();
 
@@ -531,18 +531,16 @@ impl TrayHandle {
         }));
 
         let shared_c = Arc::clone(&shared);
-        let thread = thread::Builder::new()
-            .name("uzimonitor-tray".to_string())
-            .spawn(move || {
-                if let Err(err) = run_tray_thread(shared_c, update_rx) {
-                    warn!("System tray unavailable: {err:#}");
-                }
-            })?;
+        let task = tokio::spawn(async move {
+            if let Err(err) = run_tray_task(shared_c, update_rx).await {
+                warn!("System tray unavailable: {err:#}");
+            }
+        });
 
         Ok(Self {
             commands: cmd_rx,
             update_tx,
-            thread: Some(thread),
+            task: Some(task),
         })
     }
 
@@ -559,23 +557,26 @@ impl TrayHandle {
         let _ = self.update_tx.send(TrayUpdate::WebInfo { url, pin });
     }
 
-    pub fn stop(&mut self) {
+    pub async fn stop(&mut self) {
         let _ = self.update_tx.send(TrayUpdate::Shutdown);
-        if let Some(h) = self.thread.take() {
-            let _ = h.join();
+        if let Some(t) = self.task.take() {
+            let _ = tokio::time::timeout(std::time::Duration::from_secs(2), t).await;
         }
     }
 }
 
 impl Drop for TrayHandle {
     fn drop(&mut self) {
-        self.stop();
+        let _ = self.update_tx.send(TrayUpdate::Shutdown);
+        if let Some(t) = self.task.take() {
+            t.abort();
+        }
     }
 }
 
-fn run_tray_thread(
+async fn run_tray_task(
     shared: Arc<Mutex<SharedTrayState>>,
-    update_rx: Receiver<TrayUpdate>,
+    mut update_rx: UnboundedReceiver<TrayUpdate>,
 ) -> Result<()> {
     let bus_name = format!("org.kde.StatusNotifierItem-{}-1", std::process::id());
     let sni = StatusNotifierItem {
@@ -589,14 +590,21 @@ fn run_tray_thread(
         .name(bus_name.as_str())?
         .serve_at(SNI_PATH, sni)?
         .serve_at(MENU_PATH, menu)?
-        .build()?;
+        .build()
+        .await?;
 
-    let mut last_watcher_owner = try_register_with_watcher(&conn, &bus_name, None);
+    let mut last_watcher_owner = try_register_with_watcher(&conn, &bus_name, None).await;
 
-    let sni_iface = conn.object_server().interface::<_, StatusNotifierItem>(SNI_PATH)?;
-    let menu_iface = conn.object_server().interface::<_, DBusMenu>(MENU_PATH)?;
+    let sni_iface = conn
+        .object_server()
+        .interface::<_, StatusNotifierItem>(SNI_PATH)
+        .await?;
+    let menu_iface = conn
+        .object_server()
+        .interface::<_, DBusMenu>(MENU_PATH)
+        .await?;
 
-    while let Ok(msg) = update_rx.recv() {
+    while let Some(msg) = update_rx.recv().await {
         match msg {
             TrayUpdate::Shutdown => break,
             TrayUpdate::WebInfo { url, pin } => {
@@ -607,17 +615,13 @@ fn run_tray_thread(
                     g.revision = g.revision.wrapping_add(1).max(1);
                     g.revision
                 };
-                let ctx = menu_iface.signal_context();
-                let _ = zbus::block_on(async {
-                    let _ = DBusMenu::layout_updated(ctx, rev, 0).await;
-                });
+                let emitter = menu_iface.signal_emitter();
+                let _ = DBusMenu::layout_updated(emitter, rev, 0).await;
             }
             TrayUpdate::RefreshLayout => {
                 let rev = shared.lock().map(|g| g.revision).unwrap_or(1);
-                let ctx = menu_iface.signal_context();
-                let _ = zbus::block_on(async {
-                    let _ = DBusMenu::layout_updated(ctx, rev, 0).await;
-                });
+                let emitter = menu_iface.signal_emitter();
+                let _ = DBusMenu::layout_updated(emitter, rev, 0).await;
             }
             TrayUpdate::Status {
                 health,
@@ -627,7 +631,8 @@ fn run_tray_thread(
             } => {
                 // Re-register automatically if GNOME Shell unlocked / AppIndicator restarted
                 last_watcher_owner =
-                    try_register_with_watcher(&conn, &bus_name, last_watcher_owner.as_deref());
+                    try_register_with_watcher(&conn, &bus_name, last_watcher_owner.as_deref())
+                        .await;
 
                 let (icon_changed, rev) = {
                     let Ok(mut g) = shared.lock() else { continue };
@@ -639,15 +644,13 @@ fn run_tray_thread(
                     g.revision = g.revision.wrapping_add(1).max(1);
                     (icon_changed, g.revision)
                 };
-                let sni_ctx = sni_iface.signal_context();
-                let menu_ctx = menu_iface.signal_context();
-                let _ = zbus::block_on(async {
-                    if icon_changed {
-                        let _ = StatusNotifierItem::new_icon(sni_ctx).await;
-                    }
-                    let _ = StatusNotifierItem::new_title(sni_ctx).await;
-                    let _ = DBusMenu::layout_updated(menu_ctx, rev, 0).await;
-                });
+                let sni_emitter = sni_iface.signal_emitter();
+                let menu_emitter = menu_iface.signal_emitter();
+                if icon_changed {
+                    let _ = StatusNotifierItem::new_icon(sni_emitter).await;
+                }
+                let _ = StatusNotifierItem::new_title(sni_emitter).await;
+                let _ = DBusMenu::layout_updated(menu_emitter, rev, 0).await;
             }
         }
     }
@@ -655,18 +658,21 @@ fn run_tray_thread(
     Ok(())
 }
 
-fn current_watcher_owner(conn: &Connection, dest: &str) -> Option<String> {
+async fn current_watcher_owner(conn: &Connection, dest: &str) -> Option<String> {
     let dbus = Proxy::new(
         conn,
         "org.freedesktop.DBus",
         "/org/freedesktop/DBus",
         "org.freedesktop.DBus",
     )
+    .await
     .ok()?;
-    dbus.call::<_, _, String>("GetNameOwner", &(dest,)).ok()
+    dbus.call::<_, _, String>("GetNameOwner", &(dest,))
+        .await
+        .ok()
 }
 
-fn try_register_with_watcher(
+async fn try_register_with_watcher(
     conn: &Connection,
     bus_name: &str,
     prev_owner: Option<&str>,
@@ -683,12 +689,14 @@ fn try_register_with_watcher(
             "org.freedesktop.StatusNotifierWatcher",
         ),
     ] {
-        if let Some(owner) = current_watcher_owner(conn, dest) {
+        if let Some(owner) = current_watcher_owner(conn, dest).await {
             if prev_owner == Some(owner.as_str()) {
                 return Some(owner);
             }
-            if let Ok(proxy) = Proxy::new(conn, dest, path, iface) {
-                let res: zbus::Result<()> = proxy.call("RegisterStatusNotifierItem", &(bus_name,));
+            if let Ok(proxy) = Proxy::new(conn, dest, path, iface).await {
+                let res: zbus::Result<()> = proxy
+                    .call("RegisterStatusNotifierItem", &(bus_name,))
+                    .await;
                 if res.is_ok() {
                     info!("Registered UziMonitor tray icon ({bus_name}) with {dest}");
                     return Some(owner);

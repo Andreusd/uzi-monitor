@@ -10,7 +10,20 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use zbus::blocking::{Connection, Proxy};
+use std::future::Future;
+use zbus::{Connection, Proxy};
+
+fn dbus_block_on<F: Future>(fut: F) -> F::Output {
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.block_on(fut)
+    } else {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("failed to create temporary tokio runtime for D-Bus")
+            .block_on(fut)
+    }
+}
 
 const HELPER_BIN: &str = "/usr/local/sbin/uzimonitor-helper";
 const LENOVO_ACPI_DIR: &str = "/sys/bus/platform/drivers/ideapad_acpi/VPC2004:00";
@@ -569,33 +582,41 @@ pub fn execute_action(cfg: &Config, action: ControlAction) -> Result<String> {
             Ok(format!("Brightness set to {clamped}%"))
         }
         ControlAction::ScreenLock => {
-            if let Ok(conn) = Connection::session() {
-                if let Ok(proxy) = Proxy::new(
+            let locked = dbus_block_on(async {
+                let conn = Connection::session().await.ok()?;
+                let proxy = Proxy::new(
                     &conn,
                     "org.gnome.ScreenSaver",
                     "/org/gnome/ScreenSaver",
                     "org.gnome.ScreenSaver",
-                ) {
-                    if proxy.call_method("Lock", &()).is_ok() {
-                        return Ok("Screen locked".to_string());
-                    }
-                }
+                )
+                .await
+                .ok()?;
+                proxy.call_method("Lock", &()).await.ok().map(|_| ())
+            });
+            if locked.is_some() {
+                return Ok("Screen locked".to_string());
             }
             run_checked("loginctl", &["lock-session"])?;
             Ok("Screen locked".to_string())
         }
         ControlAction::ScreenWake => {
-            if let Ok(conn) = Connection::session() {
-                if let Ok(proxy) = Proxy::new(
+            let woken = dbus_block_on(async {
+                let conn = Connection::session().await.ok()?;
+                let proxy = Proxy::new(
                     &conn,
                     "org.gnome.ScreenSaver",
                     "/org/gnome/ScreenSaver",
                     "org.gnome.ScreenSaver",
-                ) {
-                    let _ = proxy.call_method("SimulateUserActivity", &());
-                    let _ = proxy.call_method("SetActive", &(false,));
-                    return Ok("Wake signal sent to display".to_string());
-                }
+                )
+                .await
+                .ok()?;
+                let _ = proxy.call_method("SimulateUserActivity", &()).await;
+                let _ = proxy.call_method("SetActive", &(false,)).await;
+                Some(())
+            });
+            if woken.is_some() {
+                return Ok("Wake signal sent to display".to_string());
             }
             bail!("GNOME ScreenSaver D-Bus unavailable")
         }
@@ -847,17 +868,20 @@ fn read_power_profile() -> PowerProfileState {
         "balanced".to_string(),
         "performance".to_string(),
     ];
-    if let Ok(conn) = Connection::system() {
-        if let Ok(proxy) = Proxy::new(
+    let active = dbus_block_on(async {
+        let conn = Connection::system().await.ok()?;
+        let proxy = Proxy::new(
             &conn,
             "org.freedesktop.UPower.PowerProfiles",
             "/org/freedesktop/UPower/PowerProfiles",
             "org.freedesktop.UPower.PowerProfiles",
-        ) {
-            if let Ok(active) = proxy.get_property::<String>("ActiveProfile") {
-                return PowerProfileState { active, available };
-            }
-        }
+        )
+        .await
+        .ok()?;
+        proxy.get_property::<String>("ActiveProfile").await.ok()
+    });
+    if let Some(active) = active {
+        return PowerProfileState { active, available };
     }
     let fallback = Command::new("tuned-adm")
         .arg("active")
@@ -877,17 +901,23 @@ fn read_power_profile() -> PowerProfileState {
 }
 
 fn set_power_profile_dbus(profile: &str) -> Result<()> {
-    let conn = Connection::system().context("Failed to connect to system D-Bus")?;
-    let proxy = Proxy::new(
-        &conn,
-        "org.freedesktop.UPower.PowerProfiles",
-        "/org/freedesktop/UPower/PowerProfiles",
-        "org.freedesktop.UPower.PowerProfiles",
-    )?;
-    proxy
-        .set_property("ActiveProfile", profile)
-        .context("Failed to set ActiveProfile via UPower.PowerProfiles")?;
-    Ok(())
+    dbus_block_on(async {
+        let conn = Connection::system()
+            .await
+            .context("Failed to connect to system D-Bus")?;
+        let proxy = Proxy::new(
+            &conn,
+            "org.freedesktop.UPower.PowerProfiles",
+            "/org/freedesktop/UPower/PowerProfiles",
+            "org.freedesktop.UPower.PowerProfiles",
+        )
+        .await?;
+        proxy
+            .set_property("ActiveProfile", profile)
+            .await
+            .context("Failed to set ActiveProfile via UPower.PowerProfiles")?;
+        Ok(())
+    })
 }
 
 fn read_lenovo_state() -> LenovoState {
@@ -1001,15 +1031,17 @@ fn discover_backlight() -> Option<(PathBuf, u32)> {
 }
 
 fn read_display_state() -> DisplayState {
-    let screen_locked = Connection::session().ok().and_then(|conn| {
+    let screen_locked = dbus_block_on(async {
+        let conn = Connection::session().await.ok()?;
         let proxy = Proxy::new(
             &conn,
             "org.gnome.ScreenSaver",
             "/org/gnome/ScreenSaver",
             "org.gnome.ScreenSaver",
         )
+        .await
         .ok()?;
-        proxy.call::<_, _, bool>("GetActive", &()).ok()
+        proxy.call::<_, _, bool>("GetActive", &()).await.ok()
     });
 
     let (backlight_available, brightness_pct) = match discover_backlight() {

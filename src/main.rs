@@ -15,8 +15,7 @@ use server::{ServerContext, ServerHandle};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use telemetry::TelemetryStore;
 use tracing::{info, warn};
 use tray::{TrayCommand, TrayHandle, TrayHealth};
@@ -52,7 +51,8 @@ enum Commands {
     Check,
 }
 
-fn main() -> Result<()> {
+#[tokio::main]
+async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -84,8 +84,11 @@ fn main() -> Result<()> {
             println!("All previously paired devices have been revoked.");
             Ok(())
         }
-        Commands::Check => run_check(cli.config.as_deref()),
-        Commands::Run { no_tray } => run_daemon(cli.config.as_deref(), !no_tray),
+        Commands::Check => {
+            let config_path = cli.config;
+            tokio::task::spawn_blocking(move || run_check(config_path.as_deref())).await?
+        }
+        Commands::Run { no_tray } => run_daemon(cli.config.as_deref(), !no_tray).await,
     }
 }
 
@@ -93,7 +96,7 @@ fn run_check(config_path: Option<&std::path::Path>) -> Result<()> {
     let cfg = Config::load(config_path)?;
     let auth = AuthManager::load_or_create()?;
     let store = TelemetryStore::new(&cfg.telemetry);
-    thread::sleep(Duration::from_millis(350));
+    std::thread::sleep(Duration::from_millis(350));
     let snap = store.sample(false);
     let ctrl = read_controls_state(&cfg);
 
@@ -138,7 +141,7 @@ fn run_check(config_path: Option<&std::path::Path>) -> Result<()> {
     Ok(())
 }
 
-fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) -> Result<()> {
+async fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) -> Result<()> {
     let cfg = Config::load(config_path)?;
     let _ = Config::write_default(config_path, false);
 
@@ -148,11 +151,6 @@ fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) -> Resul
     let updates = UpdatesCache::new();
     let running = Arc::new(AtomicBool::new(true));
     let active_ws = Arc::new(AtomicUsize::new(0));
-
-    let running_sig = Arc::clone(&running);
-    let _ = ctrlc::set_handler(move || {
-        running_sig.store(false, Ordering::SeqCst);
-    });
 
     let ctx = Arc::new(ServerContext {
         cfg: RwLock::new(cfg.clone()),
@@ -165,7 +163,7 @@ fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) -> Resul
         running: Arc::clone(&running),
     });
 
-    let mut srv = ServerHandle::start(ctx)?;
+    let mut srv = ServerHandle::start(ctx).await?;
     let url = srv.url();
     let pin = if cfg.server.require_pin {
         auth.pin()
@@ -191,19 +189,49 @@ fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) -> Resul
 
     let hist_interval = Duration::from_secs(cfg.telemetry.history_interval_secs);
     // Record first point shortly after startup so charts aren't empty
-    thread::sleep(Duration::from_millis(400));
-    let first = telemetry.sample(true);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let first = {
+        let t = Arc::clone(&telemetry);
+        tokio::task::spawn_blocking(move || t.sample(true)).await?
+    };
     push_tray_update(&tray, &first, &cfg);
-    let mut last_hist = Instant::now();
+
+    let mut hist_tick =
+        tokio::time::interval_at(tokio::time::Instant::now() + hist_interval, hist_interval);
+    hist_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+
+    let mut sigterm =
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
 
     while running.load(Ordering::Relaxed) {
-        if let Some(ref t) = tray {
-            while let Ok(cmd) = t.commands.try_recv() {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {
+                info!("SIGINT received, stopping UziMonitor");
+                running.store(false, Ordering::SeqCst);
+            }
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {
+                info!("SIGTERM received, stopping UziMonitor");
+                running.store(false, Ordering::SeqCst);
+            }
+            Some(cmd) = async {
+                match tray.as_mut() {
+                    Some(t) => t.commands.recv().await,
+                    None => std::future::pending().await,
+                }
+            } => {
                 match cmd {
                     TrayCommand::ResetPin => match auth.rotate() {
                         Ok(new_pin) => {
                             info!("Pairing PIN rotated via tray: {new_pin}");
-                            t.update_web_info(url.clone(), new_pin);
+                            if let Some(ref t) = tray {
+                                t.update_web_info(url.clone(), new_pin);
+                            }
                         }
                         Err(err) => warn!("Failed to rotate PIN: {err:#}"),
                     },
@@ -213,19 +241,17 @@ fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) -> Resul
                     }
                 }
             }
+            _ = hist_tick.tick() => {
+                let t = Arc::clone(&telemetry);
+                if let Ok(snap) = tokio::task::spawn_blocking(move || t.sample(true)).await {
+                    push_tray_update(&tray, &snap, &cfg);
+                }
+            }
         }
-
-        if last_hist.elapsed() >= hist_interval {
-            let snap = telemetry.sample(true);
-            push_tray_update(&tray, &snap, &cfg);
-            last_hist = Instant::now();
-        }
-
-        thread::sleep(Duration::from_millis(250));
     }
 
     if let Some(ref mut t) = tray {
-        t.stop();
+        t.stop().await;
     }
     srv.stop();
     info!("UziMonitor stopped cleanly");
