@@ -165,8 +165,8 @@ fn default_services() -> Vec<ServiceDef> {
             unit: "uzigamepad.service".into(),
             label: "UziGamepad".into(),
             system: false,
-            web_port: None,
-            web_https: false,
+            web_port: Some(8006),
+            web_https: true,
             web_path: None,
         },
         ServiceDef {

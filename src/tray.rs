@@ -1,8 +1,9 @@
 use crate::config::Config;
 use anyhow::Result;
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
@@ -198,30 +199,25 @@ impl DBusMenu {
 
     fn build_root_layout(&self) -> (u32, MenuItemTuple) {
         let (health, line1, line2, url, pin, autostart, rev) = self.snapshot();
-        let web_label = if url.is_empty() {
-            "🌐 Open UziMonitor Web".to_string()
-        } else {
-            format!("🌐 Open UziMonitor ({url})")
-        };
 
         let mut children = vec![
             menu_item(ID_HEADER, "📊 UziMonitor - System & Controls", false, false),
             menu_item(ID_METRICS_1, &format!("    {} {}", health.badge(), line1), false, false),
             menu_item(ID_METRICS_2, &format!("    {}", line2), false, false),
             menu_item(ID_SEP_1, "", false, true),
-            menu_item(ID_OPEN_WEB, &web_label, true, false),
+            menu_item(ID_OPEN_WEB, "🌐 Open UziMonitor Web", !url.is_empty(), false),
         ];
 
         if !pin.is_empty() {
             children.push(menu_item(
                 ID_PIN_DISPLAY,
-                &format!("🔑 Pairing PIN: {pin}"),
-                false,
+                &format!("🔑 Pairing PIN: {pin} (Copy)"),
+                true,
                 false,
             ));
             children.push(menu_item(
                 ID_RESET_PIN,
-                "🔄 Reset Pairing PIN (Revoke Devices)",
+                "♻️ Reset Pairing PIN",
                 true,
                 false,
             ));
@@ -230,7 +226,7 @@ impl DBusMenu {
         children.extend([
             menu_item(ID_SEP_2, "", false, true),
             menu_item(ID_VIEW_LOGS, "📋 View Live Logs (Terminal)", true, false),
-            menu_item(ID_EDIT_CONFIG, "⚙️ Edit Configuration (config.toml)", true, false),
+            menu_item(ID_EDIT_CONFIG, "⚙️ Edit Configuration", true, false),
             check_menu_item(ID_AUTOSTART, "🚀 Start with Linux", autostart, true),
             menu_item(ID_RESTART, "🔄 Restart Service", true, false),
             menu_item(ID_STOP, "⏹️ Stop Service", true, false),
@@ -272,20 +268,15 @@ impl DBusMenu {
                 props.insert("type".into(), OwnedValue::from(zbus::zvariant::Str::from("separator")));
             }
             ID_OPEN_WEB => {
-                let lbl = if url.is_empty() {
-                    "🌐 Open UziMonitor Web".to_string()
-                } else {
-                    format!("🌐 Open UziMonitor ({url})")
-                };
-                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from(lbl)));
-                props.insert("enabled".into(), OwnedValue::from(true));
+                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from("🌐 Open UziMonitor Web")));
+                props.insert("enabled".into(), OwnedValue::from(!url.is_empty()));
             }
             ID_PIN_DISPLAY => {
-                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from(format!("🔑 Pairing PIN: {pin}"))));
-                props.insert("enabled".into(), OwnedValue::from(false));
+                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from(format!("🔑 Pairing PIN: {pin} (Copy)"))));
+                props.insert("enabled".into(), OwnedValue::from(true));
             }
             ID_RESET_PIN => {
-                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from("🔄 Reset Pairing PIN (Revoke Devices)")));
+                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from("♻️ Reset Pairing PIN")));
                 props.insert("enabled".into(), OwnedValue::from(true));
             }
             ID_VIEW_LOGS => {
@@ -293,7 +284,7 @@ impl DBusMenu {
                 props.insert("enabled".into(), OwnedValue::from(true));
             }
             ID_EDIT_CONFIG => {
-                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from("⚙️ Edit Configuration (config.toml)")));
+                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from("⚙️ Edit Configuration")));
                 props.insert("enabled".into(), OwnedValue::from(true));
             }
             ID_AUTOSTART => {
@@ -394,6 +385,14 @@ impl DBusMenu {
                     }
                 }
             }
+            ID_PIN_DISPLAY => {
+                if let Ok(s) = self.shared.lock() {
+                    if !s.pin.is_empty() && copy_to_clipboard(&s.pin) {
+                        info!("Copied UziMonitor Pairing PIN to clipboard");
+                        notify_desktop("UziMonitor Pairing PIN", &format!("PIN {} copied to clipboard", s.pin));
+                    }
+                }
+            }
             ID_RESET_PIN => {
                 if let Ok(s) = self.shared.lock() {
                     let _ = s.cmd_tx.send(TrayCommand::ResetPin);
@@ -449,6 +448,42 @@ fn is_linux_autostart_enabled() -> bool {
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
+}
+
+fn copy_to_clipboard(text: &str) -> bool {
+    let candidates: &[(&str, &[&str])] = &[
+        ("wl-copy", &[]),
+        ("xclip", &["-selection", "clipboard"]),
+        ("xsel", &["--clipboard", "--input"]),
+    ];
+    for (bin, args) in candidates {
+        if let Ok(mut child) = Command::new(bin)
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                if stdin.write_all(text.as_bytes()).is_ok() {
+                    drop(stdin);
+                    if child.wait().map(|s| s.success()).unwrap_or(false) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+fn notify_desktop(title: &str, body: &str) {
+    let _ = Command::new("notify-send")
+        .args(["-a", "UziMonitor", "-i", "uzimonitor-ok", title, body])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
 }
 
 fn set_linux_autostart(enable: bool) -> bool {
