@@ -46,7 +46,7 @@ pub struct ServerContext {
 type Ctx = Arc<ServerContext>;
 
 pub struct ServerHandle {
-    running: Arc<AtomicBool>,
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
     tls: bool,
     port: u16,
     task: Option<JoinHandle<()>>,
@@ -69,7 +69,6 @@ impl ServerHandle {
             .await
             .with_context(|| format!("Failed to bind UziMonitor server on {addr}"))?;
 
-        let running = Arc::clone(&ctx.running);
         let scheme = if tls { "https" } else { "http" };
         let lan_ip = detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
 
@@ -79,10 +78,11 @@ impl ServerHandle {
 
         let router = create_router(Arc::clone(&ctx));
         let acceptor = tls_cfg.map(TlsAcceptor::from);
-        let task = tokio::spawn(run_accept_loop(listener, acceptor, router, port));
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        let task = tokio::spawn(run_accept_loop(listener, acceptor, router, port, shutdown_rx));
 
         Ok(Self {
-            running,
+            shutdown_tx,
             tls,
             port,
             task: Some(task),
@@ -96,10 +96,11 @@ impl ServerHandle {
     }
 
     pub fn stop(&mut self) {
-        self.running.store(false, Ordering::SeqCst);
+        let _ = self.shutdown_tx.send(true);
         if let Some(t) = self.task.take() {
             t.abort();
         }
+        info!("UziMonitor Web UI server stopped");
     }
 }
 
@@ -114,14 +115,22 @@ async fn run_accept_loop(
     acceptor: Option<TlsAcceptor>,
     router: Router,
     port: u16,
+    mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
     loop {
-        let (stream, peer) = match listener.accept().await {
-            Ok(pair) => pair,
-            Err(e) => {
-                warn!("Accept error: {e}");
-                tokio::time::sleep(Duration::from_millis(200)).await;
-                continue;
+        let (stream, peer) = tokio::select! {
+            _ = shutdown_rx.changed() => {
+                break;
+            }
+            res = listener.accept() => {
+                match res {
+                    Ok(pair) => pair,
+                    Err(e) => {
+                        warn!("Accept error: {e}");
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                        continue;
+                    }
+                }
             }
         };
         let _ = stream.set_nodelay(true);

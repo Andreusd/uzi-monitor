@@ -37,6 +37,7 @@ impl Default for EnergyConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ServerConfig {
+    pub enabled: bool,
     pub bind: String,
     pub port: u16,
     pub tls: bool,
@@ -79,6 +80,7 @@ pub struct ServiceDef {
 impl Default for ServerConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             bind: "0.0.0.0".to_string(),
             port: 8002,
             tls: true,

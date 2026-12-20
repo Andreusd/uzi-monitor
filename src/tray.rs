@@ -21,6 +21,7 @@ const ID_HEADER: i32 = 10;
 const ID_METRICS_1: i32 = 11;
 const ID_METRICS_2: i32 = 12;
 const ID_SEP_1: i32 = 20;
+const ID_TOGGLE_WEB: i32 = 29;
 const ID_OPEN_WEB: i32 = 30;
 const ID_PIN_DISPLAY: i32 = 31;
 const ID_RESET_PIN: i32 = 32;
@@ -58,6 +59,7 @@ impl TrayHealth {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
+    ToggleWeb,
     ResetPin,
     Quit,
 }
@@ -69,7 +71,8 @@ enum TrayUpdate {
         line2: String,
         title: String,
     },
-    WebInfo {
+    WebState {
+        enabled: bool,
         url: String,
         pin: String,
     },
@@ -82,6 +85,7 @@ struct SharedTrayState {
     title: String,
     line1: String,
     line2: String,
+    web_enabled: bool,
     url: String,
     pin: String,
     autostart_enabled: bool,
@@ -148,7 +152,7 @@ impl StatusNotifierItem {
 
     fn activate(&self, _x: i32, _y: i32) {
         if let Ok(s) = self.shared.lock() {
-            if !s.url.is_empty() {
+            if s.web_enabled && !s.url.is_empty() {
                 let _ = Command::new("xdg-open").arg(&s.url).spawn();
             }
         }
@@ -172,7 +176,7 @@ struct DBusMenu {
 }
 
 impl DBusMenu {
-    fn snapshot(&self) -> (TrayHealth, String, String, String, String, bool, u32) {
+    fn snapshot(&self) -> (TrayHealth, String, String, bool, String, String, bool, u32) {
         self.shared
             .lock()
             .map(|s| {
@@ -180,6 +184,7 @@ impl DBusMenu {
                     s.health,
                     s.line1.clone(),
                     s.line2.clone(),
+                    s.web_enabled,
                     s.url.clone(),
                     s.pin.clone(),
                     s.autostart_enabled,
@@ -190,6 +195,7 @@ impl DBusMenu {
                 TrayHealth::Ok,
                 String::new(),
                 String::new(),
+                false,
                 String::new(),
                 String::new(),
                 false,
@@ -198,29 +204,37 @@ impl DBusMenu {
     }
 
     fn build_root_layout(&self) -> (u32, MenuItemTuple) {
-        let (health, line1, line2, url, pin, autostart, rev) = self.snapshot();
+        let (health, line1, line2, web_enabled, url, pin, autostart, rev) = self.snapshot();
 
         let mut children = vec![
             menu_item(ID_HEADER, "📊 UziMonitor - System & Controls", false, false),
             menu_item(ID_METRICS_1, &format!("    {} {}", health.badge(), line1), false, false),
             menu_item(ID_METRICS_2, &format!("    {}", line2), false, false),
             menu_item(ID_SEP_1, "", false, true),
-            menu_item(ID_OPEN_WEB, "🌐 Open UziMonitor Web", !url.is_empty(), false),
+            check_menu_item(ID_TOGGLE_WEB, "🌐 Web Interface", web_enabled, true),
         ];
 
-        if !pin.is_empty() {
+        if web_enabled {
             children.push(menu_item(
-                ID_PIN_DISPLAY,
-                &format!("🔑 Pairing PIN: {pin} (Copy)"),
-                true,
+                ID_OPEN_WEB,
+                "↗️ Open UziMonitor Web",
+                !url.is_empty(),
                 false,
             ));
-            children.push(menu_item(
-                ID_RESET_PIN,
-                "♻️ Reset Pairing PIN",
-                true,
-                false,
-            ));
+            if !pin.is_empty() {
+                children.push(menu_item(
+                    ID_PIN_DISPLAY,
+                    &format!("🔑 Pairing PIN: {pin} (Copy)"),
+                    true,
+                    false,
+                ));
+                children.push(menu_item(
+                    ID_RESET_PIN,
+                    "♻️ Reset Pairing PIN",
+                    true,
+                    false,
+                ));
+            }
         }
 
         children.extend([
@@ -246,6 +260,7 @@ impl DBusMenu {
         health: TrayHealth,
         line1: &str,
         line2: &str,
+        web_enabled: bool,
         url: &str,
         pin: &str,
         autostart: bool,
@@ -267,9 +282,15 @@ impl DBusMenu {
             ID_SEP_1 | ID_SEP_2 => {
                 props.insert("type".into(), OwnedValue::from(zbus::zvariant::Str::from("separator")));
             }
+            ID_TOGGLE_WEB => {
+                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from("🌐 Web Interface")));
+                props.insert("enabled".into(), OwnedValue::from(true));
+                props.insert("toggle-type".into(), OwnedValue::from(zbus::zvariant::Str::from("checkmark")));
+                props.insert("toggle-state".into(), OwnedValue::from(if web_enabled { 1_i32 } else { 0_i32 }));
+            }
             ID_OPEN_WEB => {
-                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from("🌐 Open UziMonitor Web")));
-                props.insert("enabled".into(), OwnedValue::from(!url.is_empty()));
+                props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from("↗️ Open UziMonitor Web")));
+                props.insert("enabled".into(), OwnedValue::from(web_enabled && !url.is_empty()));
             }
             ID_PIN_DISPLAY => {
                 props.insert("label".into(), OwnedValue::from(zbus::zvariant::Str::from(format!("🔑 Pairing PIN: {pin} (Copy)"))));
@@ -353,9 +374,18 @@ impl DBusMenu {
         if parent_id == 0 {
             return self.build_root_layout();
         }
-        let (health, line1, line2, url, pin, autostart, rev) = self.snapshot();
-        let props = Self::props_for_id(parent_id, health, &line1, &line2, &url, &pin, autostart)
-            .unwrap_or_default();
+        let (health, line1, line2, web_enabled, url, pin, autostart, rev) = self.snapshot();
+        let props = Self::props_for_id(
+            parent_id,
+            health,
+            &line1,
+            &line2,
+            web_enabled,
+            &url,
+            &pin,
+            autostart,
+        )
+        .unwrap_or_default();
         (rev, (parent_id, props, Vec::new()))
     }
 
@@ -364,10 +394,10 @@ impl DBusMenu {
         ids: Vec<i32>,
         _property_names: Vec<String>,
     ) -> Vec<(i32, HashMap<String, OwnedValue>)> {
-        let (health, line1, line2, url, pin, autostart, _) = self.snapshot();
+        let (health, line1, line2, web_enabled, url, pin, autostart, _) = self.snapshot();
         ids.into_iter()
             .filter_map(|id| {
-                Self::props_for_id(id, health, &line1, &line2, &url, &pin, autostart)
+                Self::props_for_id(id, health, &line1, &line2, web_enabled, &url, &pin, autostart)
                     .map(|p| (id, p))
             })
             .collect()
@@ -378,6 +408,11 @@ impl DBusMenu {
             return;
         }
         match id {
+            ID_TOGGLE_WEB => {
+                if let Ok(s) = self.shared.lock() {
+                    let _ = s.cmd_tx.send(TrayCommand::ToggleWeb);
+                }
+            }
             ID_OPEN_WEB => {
                 if let Ok(s) = self.shared.lock() {
                     if !s.url.is_empty() {
@@ -545,7 +580,7 @@ pub struct TrayHandle {
 }
 
 impl TrayHandle {
-    pub fn start(url: String, pin: String) -> Result<Self> {
+    pub fn start(web_enabled: bool, url: String, pin: String) -> Result<Self> {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (update_tx, update_rx) = mpsc::unbounded_channel();
         let icons_dir = resolve_icons_dir();
@@ -556,6 +591,7 @@ impl TrayHandle {
             title: "UziMonitor".to_string(),
             line1: "Starting telemetry...".to_string(),
             line2: "Waiting for sample".to_string(),
+            web_enabled,
             url,
             pin,
             autostart_enabled,
@@ -588,8 +624,8 @@ impl TrayHandle {
         });
     }
 
-    pub fn update_web_info(&self, url: String, pin: String) {
-        let _ = self.update_tx.send(TrayUpdate::WebInfo { url, pin });
+    pub fn update_web_state(&self, enabled: bool, url: String, pin: String) {
+        let _ = self.update_tx.send(TrayUpdate::WebState { enabled, url, pin });
     }
 
     pub async fn stop(&mut self) {
@@ -642,9 +678,10 @@ async fn run_tray_task(
     while let Some(msg) = update_rx.recv().await {
         match msg {
             TrayUpdate::Shutdown => break,
-            TrayUpdate::WebInfo { url, pin } => {
+            TrayUpdate::WebState { enabled, url, pin } => {
                 let rev = {
                     let Ok(mut g) = shared.lock() else { continue };
+                    g.web_enabled = enabled;
                     g.url = url;
                     g.pin = pin;
                     g.revision = g.revision.wrapping_add(1).max(1);

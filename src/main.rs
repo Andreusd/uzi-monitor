@@ -163,20 +163,40 @@ async fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) ->
         running: Arc::clone(&running),
     });
 
-    let mut srv = ServerHandle::start(ctx).await?;
-    let url = srv.url();
+    let mut srv: Option<ServerHandle> = if cfg.server.enabled {
+        match ServerHandle::start(Arc::clone(&ctx)).await {
+            Ok(h) => Some(h),
+            Err(err) => {
+                warn!("Failed to start UziMonitor web server: {err:#}");
+                None
+            }
+        }
+    } else {
+        info!("UziMonitor Web UI disabled (server.enabled=false)");
+        None
+    };
+
+    let compute_url = |c: &Config| -> String {
+        let scheme = if c.server.tls { "https" } else { "http" };
+        let ip = tls::detect_lan_ip().unwrap_or_else(|| "127.0.0.1".to_string());
+        format!("{scheme}://{ip}:{}", c.server.port)
+    };
+    let mut url = srv
+        .as_ref()
+        .map(|s| s.url())
+        .unwrap_or_else(|| compute_url(&cfg));
     let pin = if cfg.server.require_pin {
         auth.pin()
     } else {
         String::new()
     };
 
-    if cfg.server.require_pin {
+    if srv.is_some() && cfg.server.require_pin {
         info!("Pairing PIN: {pin}");
     }
 
     let mut tray = if enable_tray && cfg.tray.enabled {
-        match TrayHandle::start(url.clone(), pin.clone()) {
+        match TrayHandle::start(srv.is_some(), url.clone(), pin.clone()) {
             Ok(t) => Some(t),
             Err(err) => {
                 warn!("Could not start tray icon: {err:#}");
@@ -226,11 +246,40 @@ async fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) ->
                 }
             } => {
                 match cmd {
+                    TrayCommand::ToggleWeb => {
+                        let now_enabled = if let Some(mut s) = srv.take() {
+                            s.stop();
+                            false
+                        } else {
+                            match ServerHandle::start(Arc::clone(&ctx)).await {
+                                Ok(h) => {
+                                    url = h.url();
+                                    srv = Some(h);
+                                    true
+                                }
+                                Err(err) => {
+                                    warn!("Failed to start UziMonitor web server: {err:#}");
+                                    false
+                                }
+                            }
+                        };
+                        {
+                            let mut c = ctx.cfg.write().unwrap();
+                            c.server.enabled = now_enabled;
+                            if let Err(err) = c.save(config_path) {
+                                warn!("Failed saving server.enabled to config.toml: {err:#}");
+                            }
+                        }
+                        let cur_pin = if cfg.server.require_pin { auth.pin() } else { String::new() };
+                        if let Some(ref t) = tray {
+                            t.update_web_state(now_enabled, url.clone(), cur_pin);
+                        }
+                    }
                     TrayCommand::ResetPin => match auth.rotate() {
                         Ok(new_pin) => {
                             info!("Pairing PIN rotated via tray: {new_pin}");
                             if let Some(ref t) = tray {
-                                t.update_web_info(url.clone(), new_pin);
+                                t.update_web_state(srv.is_some(), url.clone(), new_pin);
                             }
                         }
                         Err(err) => warn!("Failed to rotate PIN: {err:#}"),
@@ -253,7 +302,9 @@ async fn run_daemon(config_path: Option<&std::path::Path>, enable_tray: bool) ->
     if let Some(ref mut t) = tray {
         t.stop().await;
     }
-    srv.stop();
+    if let Some(mut s) = srv.take() {
+        s.stop();
+    }
     info!("UziMonitor stopped cleanly");
     Ok(())
 }
