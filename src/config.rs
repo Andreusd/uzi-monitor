@@ -142,7 +142,7 @@ fn default_services() -> Vec<ServiceDef> {
             label: "UziLibrary".into(),
             system: false,
             web_port: Some(8000),
-            web_https: false,
+            web_https: true,
             web_path: None,
         },
         ServiceDef {
@@ -150,7 +150,7 @@ fn default_services() -> Vec<ServiceDef> {
             label: "UziDrive".into(),
             system: false,
             web_port: Some(8001),
-            web_https: false,
+            web_https: true,
             web_path: None,
         },
         ServiceDef {
