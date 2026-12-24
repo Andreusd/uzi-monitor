@@ -2,7 +2,7 @@
 
 Lightweight 24/7 Linux system monitor, power telemetry, and mobile-first remote control PWA written in **Rust**.
 
-Designed for always-on Linux servers/workstations (`Andreusd-Fedora`) with minimal idle RAM (~8–12 MB) and near-zero background CPU overhead.
+Designed for always-on Linux servers and workstations with minimal idle RAM (~8–12 MB) and near-zero background CPU overhead.
 
 ## Features
 

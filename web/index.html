@@ -2171,10 +2171,11 @@
           runAction({ action: 'screen_lock' });
           return;
         }
+        const host = window.__uziHost || 'this server';
         const labels = {
-          suspend: ['Suspend server?', 'Andreusd-Fedora will enter sleep mode and 24/7 services will pause.'],
-          reboot: ['Reboot Andreusd-Fedora?', 'All 24/7 services will restart after reboot (~30–60s).'],
-          poweroff: ['Power Off Andreusd-Fedora?', 'The 24/7 server will shut down completely until powered back on physically.'],
+          suspend: [`Suspend ${host}?`, `${host} will enter sleep mode and background services will pause.`],
+          reboot: [`Reboot ${host}?`, 'All background services will restart after reboot (~30–60s).'],
+          poweroff: [`Power Off ${host}?`, `${host} will shut down completely until powered back on physically.`],
         };
         const [title, body] = labels[op];
         askConfirm(title, body, () => runAction({ action: 'system_power', op }));

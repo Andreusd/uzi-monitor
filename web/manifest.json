@@ -1,7 +1,7 @@
 {
   "name": "UziMonitor",
   "short_name": "UziMonitor",
-  "description": "Local system telemetry, power monitor, and remote controls for Andreusd-Fedora",
+  "description": "Local system telemetry, power monitor, and remote controls for Linux servers and workstations",
   "start_url": "/",
   "display": "standalone",
   "orientation": "portrait",

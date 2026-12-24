@@ -12,7 +12,11 @@ if [[ "$EUID" -ne 0 ]]; then
 fi
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TARGET_USER="${SUDO_USER:-andreusd}"
+TARGET_USER="${1:-${SUDO_USER:-}}"
+if [[ -z "$TARGET_USER" || "$TARGET_USER" == "root" ]]; then
+  echo "Could not detect non-root target user. Run with sudo as your normal user or pass username: sudo $0 <username>" >&2
+  exit 1
+fi
 
 echo "==> Installing /usr/local/sbin/uzimonitor-helper..."
 install -o root -g root -m 0755 \
